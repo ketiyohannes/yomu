@@ -43,7 +43,8 @@ export function useYomuTheme() {
 }
 
 export const fonts = {
-  regular: 'NotoSerifJP_500Medium',
-  medium: 'NotoSerifJP_600SemiBold',
-  semibold: 'NotoSerifJP_700Bold',
+  regular: 'DMSans_500Medium',
+  medium: 'DMSans_600SemiBold',
+  semibold: 'DMSans_700Bold',
+  wordmark: 'NotoSerifJP_700Bold',
 };

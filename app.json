@@ -13,7 +13,7 @@
       "package": "com.ketiyohannes.yomu",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#E8E3D6"
+        "backgroundColor": "#F7F7F4"
       },
       "permissions": [
         "android.permission.INTERNET",

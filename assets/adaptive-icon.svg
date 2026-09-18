@@ -1,7 +1,3 @@
-<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <circle cx="702" cy="306" r="96" fill="#A85C42"/>
-  <path d="M260 250C358 250 435 280 512 340C589 280 666 250 764 250V750C668 750 589 779 512 838C435 779 356 750 260 750V250Z" fill="#526755"/>
-  <path d="M512 340V838" stroke="#E8E3D6" stroke-width="23"/>
-  <path d="M314 334C378 338 424 353 465 382M314 424C378 428 424 443 465 472M314 514C378 518 424 533 465 562" stroke="#D7DFD2" stroke-width="18" stroke-linecap="round"/>
-  <path d="M559 382C600 353 646 338 710 334M559 472C600 443 646 428 710 424M559 562C600 533 646 518 710 514" stroke="#D7DFD2" stroke-width="18" stroke-linecap="round"/>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <text x="512" y="610" text-anchor="middle" fill="#272925" font-family="Noto Serif JP, serif" font-size="294" font-weight="700" letter-spacing="6">読む</text>
 </svg>

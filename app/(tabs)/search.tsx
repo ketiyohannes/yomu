@@ -158,11 +158,6 @@ export default function SearchScreen() {
         <YomuText variant="hero">Search by series.</YomuText>
         <YomuText muted>Related issues are collected into runs when the source provides a reliable match.</YomuText>
       </View>
-      <View style={[styles.search, { backgroundColor: colors.elevated, borderColor: colors.line }]}>
-        <Ionicons name="search-outline" size={19} color={colors.moss} />
-        <TextInput value={query} onChangeText={setQuery} onSubmitEditing={submitSearch} returnKeyType="search" placeholder="Batman, Spider-Man, Saga…" placeholderTextColor={colors.faintInk} style={[styles.input, { color: colors.ink, fontFamily: fonts.regular }]} />
-        {query ? <Pressable accessibilityLabel="Clear search" onPress={clearSearch}><Ionicons name="close-circle" size={19} color={colors.faintInk} /></Pressable> : null}
-      </View>
       {!activeQuery ? <FlatList horizontal showsHorizontalScrollIndicator={false} data={FILTERS} keyExtractor={(item) => item} contentContainerStyle={styles.filters} renderItem={({ item }) => {
         const active = item === filter;
         return <Pressable onPress={() => selectFilter(item)} style={[styles.filter, { backgroundColor: active ? colors.mossSoft : 'transparent', borderColor: active ? colors.mossSoft : colors.line }]}><YomuText variant="label" style={{ color: active ? colors.moss : colors.secondaryInk }}>{item}</YomuText></Pressable>;
@@ -174,25 +169,38 @@ export default function SearchScreen() {
     </View>
   );
 
-  if (loading && !items.length) return <View style={[styles.center, { backgroundColor: colors.background }]}><ActivityIndicator color={colors.moss} /><YomuText muted>Opening the catalog…</YomuText></View>;
+  const searchBar = (
+    <View style={[styles.pinnedSearch, { backgroundColor: colors.background }]}>
+      <View style={[styles.search, { backgroundColor: colors.elevated, borderColor: colors.line }]}>
+        <Ionicons name="search-outline" size={19} color={colors.moss} />
+        <TextInput value={query} onChangeText={setQuery} onSubmitEditing={submitSearch} returnKeyType="search" placeholder="Batman, Spider-Man, Saga…" placeholderTextColor={colors.faintInk} style={[styles.input, { color: colors.ink, fontFamily: fonts.regular }]} />
+        {query ? <Pressable accessibilityLabel="Clear search" onPress={clearSearch}><Ionicons name="close-circle" size={19} color={colors.faintInk} /></Pressable> : null}
+      </View>
+    </View>
+  );
 
-  return <FlatList
-    key={`${columns}-${mode}-${activeQuery ? 'search' : 'browse'}`}
-    data={results}
-    numColumns={columns}
-    keyExtractor={(item) => item.kind === 'series' ? `series-${item.series.id}` : `issue-${item.comic.id}`}
-    style={{ backgroundColor: colors.background }}
-    contentContainerStyle={styles.content}
-    columnWrapperStyle={columns > 1 ? { gap: gutter } : undefined}
-    ItemSeparatorComponent={() => <View style={{ height: 28 }} />}
-    ListHeaderComponent={header}
-    ListEmptyComponent={!grouping ? <EmptyState icon="search-outline" title={error ? 'The shelf is out of reach' : 'Nothing found'} message={error ?? 'Try a broader title or another publisher.'} /> : null}
-    ListFooterComponent={hasNext ? <Pressable onPress={() => void load(page + 1, true)} style={[styles.more, { borderColor: colors.line }]}><YomuText variant="label">Load more</YomuText><Ionicons name="arrow-down" size={17} color={colors.ink} /></Pressable> : <View style={{ height: 24 }} />}
-    renderItem={({ item }) => item.kind === 'series'
-      ? <SourceSeriesCard series={item.series} width={cardWidth} discovering={discoveringSeriesId === item.series.id} onOpen={() => openSeries(item.series)} onBookmark={() => void toggleBookmark(item.series)} />
-      : <ComicCard comic={item.comic} width={cardWidth} onPress={() => openIssue(item.comic)} />}
-    refreshControl={<RefreshControl tintColor={colors.moss} refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(1, false); }} />}
-  />;
+  return <View style={[styles.screen, { backgroundColor: colors.background }]}>
+    {searchBar}
+    {loading && !items.length
+      ? <View style={styles.center}><ActivityIndicator color={colors.moss} /><YomuText muted>Opening the catalog…</YomuText></View>
+      : <FlatList
+        key={`${columns}-${mode}-${activeQuery ? 'search' : 'browse'}`}
+        data={results}
+        numColumns={columns}
+        keyExtractor={(item) => item.kind === 'series' ? `series-${item.series.id}` : `issue-${item.comic.id}`}
+        style={styles.results}
+        contentContainerStyle={styles.content}
+        columnWrapperStyle={columns > 1 ? { gap: gutter } : undefined}
+        ItemSeparatorComponent={() => <View style={{ height: 28 }} />}
+        ListHeaderComponent={header}
+        ListEmptyComponent={!grouping ? <EmptyState icon="search-outline" title={error ? 'The shelf is out of reach' : 'Nothing found'} message={error ?? 'Try a broader title or another publisher.'} /> : null}
+        ListFooterComponent={hasNext ? <Pressable onPress={() => void load(page + 1, true)} style={[styles.more, { borderColor: colors.line }]}><YomuText variant="label">Load more</YomuText><Ionicons name="arrow-down" size={17} color={colors.ink} /></Pressable> : <View style={{ height: 24 }} />}
+        renderItem={({ item }) => item.kind === 'series'
+          ? <SourceSeriesCard series={item.series} width={cardWidth} discovering={discoveringSeriesId === item.series.id} onOpen={() => openSeries(item.series)} onBookmark={() => void toggleBookmark(item.series)} />
+          : <ComicCard comic={item.comic} width={cardWidth} onPress={() => openIssue(item.comic)} />}
+        refreshControl={<RefreshControl tintColor={colors.moss} refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(1, false); }} />}
+      />}
+  </View>;
 }
 
 function SourceSeriesCard({ series, width, discovering, onOpen, onBookmark }: { series: SourceSeries; width: number; discovering: boolean; onOpen: () => void; onBookmark: () => void }) {
@@ -201,8 +209,11 @@ function SourceSeriesCard({ series, width, discovering, onOpen, onBookmark }: { 
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  results: { flex: 1 },
+  pinnedSearch: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, zIndex: 2 },
   content: { paddingHorizontal: 20, paddingBottom: 32 },
-  header: { paddingTop: 22, paddingBottom: 24, gap: 20 },
+  header: { paddingTop: 14, paddingBottom: 24, gap: 20 },
   intro: { gap: 8, maxWidth: 520 },
   search: { flexDirection: 'row', alignItems: 'center', height: 52, paddingHorizontal: 16, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, gap: 10 },
   input: { flex: 1, fontSize: 15, height: 50 },

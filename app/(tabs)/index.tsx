@@ -95,7 +95,6 @@ export default function LibraryScreen() {
         <View style={{ flex: 1, gap: 4 }}><YomuText variant="hero" style={{ fontSize: 31 }}>Your quiet shelves.</YomuText><YomuText muted>{items.length ? `${items.length} ${items.length === 1 ? 'comic' : 'comics'}, kept on this device.` : 'A home for the stories you keep.'}</YomuText></View>
         <Pressable onPress={() => void importFile()} style={[styles.importButton, { backgroundColor: colors.ink }]}><Ionicons name="add" size={22} color={colors.background} /></Pressable>
       </View>
-      <View style={[styles.search, { backgroundColor: colors.elevated, borderColor: colors.line }]}><Ionicons name="search-outline" size={18} color={colors.moss} /><TextInput value={query} onChangeText={setQuery} placeholder="Search your library" placeholderTextColor={colors.faintInk} style={[styles.searchInput, { color: colors.ink, fontFamily: fonts.regular }]} /></View>
       <View style={[styles.segmented, { backgroundColor: colors.surface }]}>{VIEWS.map((entry) => <Pressable key={entry.id} onPress={() => { setView(entry.id); setSelected([]); }} style={[styles.segment, entry.id === view && { backgroundColor: colors.elevated }]}><YomuText variant="label" style={{ color: entry.id === view ? colors.ink : colors.secondaryInk }}>{entry.label}</YomuText>{entry.id === 'ungrouped' && ungrouped.length ? <View style={[styles.badge, { backgroundColor: colors.persimmon }]}><YomuText variant="caption" style={{ color: colors.elevated, fontSize: 9 }}>{ungrouped.length}</YomuText></View> : null}</Pressable>)}</View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statuses}>{STATUSES.map((entry) => <Pressable key={entry.id} onPress={() => setStatus(entry.id)} style={[styles.status, { borderColor: status === entry.id ? colors.moss : colors.line, backgroundColor: status === entry.id ? colors.mossSoft : 'transparent' }]}><YomuText variant="caption" style={{ color: status === entry.id ? colors.moss : colors.secondaryInk }}>{entry.label}</YomuText></Pressable>)}</ScrollView>
       {view === 'ungrouped' && selected.length ? <View style={[styles.selectionBar, { backgroundColor: colors.mossSoft }]}><YomuText variant="label">{selected.length} selected</YomuText><InkButton label="Group into series" kind="ghost" icon="albums-outline" onPress={() => setGroupModal(true)} /></View> : null}
@@ -109,6 +108,9 @@ export default function LibraryScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={[styles.pinnedSearch, { backgroundColor: colors.background }]}>
+        <View style={[styles.search, { backgroundColor: colors.elevated, borderColor: colors.line }]}><Ionicons name="search-outline" size={18} color={colors.moss} /><TextInput value={query} onChangeText={setQuery} placeholder="Search your library" placeholderTextColor={colors.faintInk} style={[styles.searchInput, { color: colors.ink, fontFamily: fonts.regular }]} /></View>
+      </View>
       <FlatList
         key={`${view}-${columns}`}
         data={data}
@@ -188,8 +190,9 @@ function NewListModal({ visible, onClose, onDone }: { visible: boolean; onClose:
 }
 
 const styles = StyleSheet.create({
+  pinnedSearch: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, zIndex: 2 },
   content: { paddingHorizontal: 20, paddingBottom: 100 },
-  header: { gap: 18, paddingTop: 20, paddingBottom: 24 },
+  header: { gap: 18, paddingTop: 14, paddingBottom: 24 },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: 18 },
   importButton: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   search: { height: 50, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 15 },

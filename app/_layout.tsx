@@ -4,8 +4,6 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
-import { NotoSerifJP_500Medium } from '@expo-google-fonts/noto-serif-jp/500Medium';
-import { NotoSerifJP_600SemiBold } from '@expo-google-fonts/noto-serif-jp/600SemiBold';
 import { NotoSerifJP_700Bold } from '@expo-google-fonts/noto-serif-jp/700Bold';
 import { getDatabase } from '@/data/database';
 import { reconcileDownloads } from '@/services/downloads/reconcileDownloads';
@@ -13,7 +11,12 @@ import { useAppStore } from '@/state/appStore';
 import { useYomuTheme } from '@/theme/theme';
 
 export default function RootLayout() {
-  const [loaded] = useFonts({ NotoSerifJP_500Medium, NotoSerifJP_600SemiBold, NotoSerifJP_700Bold });
+  const [loaded] = useFonts({
+    DMSans_500Medium: require('../assets/fonts/DMSans_500Medium.ttf'),
+    DMSans_600SemiBold: require('../assets/fonts/DMSans_600SemiBold.ttf'),
+    DMSans_700Bold: require('../assets/fonts/DMSans_700Bold.ttf'),
+    NotoSerifJP_700Bold,
+  });
   const hydrate = useAppStore((state) => state.hydrate);
   const hydrated = useAppStore((state) => state.hydrated);
   const refreshLibrary = useAppStore((state) => state.refreshLibrary);

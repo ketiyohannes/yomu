@@ -17,7 +17,9 @@ export function Cover({ uri, width, radius = 4 }: { uri?: string; width: number;
   return (
     <Image
       source={{ uri }}
+      cachePolicy="memory-disk"
       contentFit="cover"
+      recyclingKey={uri}
       transition={240}
       style={{ width, height, borderRadius: radius, backgroundColor: colors.surface }}
     />

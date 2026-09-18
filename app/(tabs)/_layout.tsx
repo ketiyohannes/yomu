@@ -1,6 +1,6 @@
 import { Tabs, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { fonts, useYomuTheme } from '@/theme/theme';
 
 export default function TabLayout() {
@@ -30,7 +30,7 @@ export default function TabLayout() {
     }}>
       <Tabs.Screen name="index" options={{
         title: 'Library',
-        headerTitle: 'Yomu  読む',
+        headerTitle: () => <Text style={[styles.wordmark, { color: colors.ink }]}>読む</Text>,
         tabBarIcon: ({ color, size }) => <Ionicons name="library-outline" color={color} size={size} />,
       }} />
       <Tabs.Screen name="search" options={{
@@ -45,4 +45,7 @@ export default function TabLayout() {
   );
 }
 
-const styles = StyleSheet.create({ settings: { padding: 12, marginRight: 8 } });
+const styles = StyleSheet.create({
+  settings: { padding: 12, marginRight: 8 },
+  wordmark: { fontFamily: fonts.wordmark, fontSize: 24, lineHeight: 30, letterSpacing: 1.5 },
+});
