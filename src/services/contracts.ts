@@ -1,0 +1,63 @@
+import type {
+  ComicDetails,
+  ComicSummary,
+  DownloadJob,
+  DownloadOption,
+  GroupingSuggestion,
+  LibraryItem,
+  PageResult,
+  ReadingList,
+  Series,
+} from '@/domain/models';
+
+export interface ComicSource {
+  browse(page?: number, publisher?: string): Promise<PageResult<ComicSummary>>;
+  search(query: string, page?: number): Promise<PageResult<ComicSummary>>;
+  getDetails(sourceUrl: string): Promise<ComicDetails>;
+  resolveDownload(option: DownloadOption): Promise<DownloadOption>;
+}
+
+export interface DownloadService {
+  enqueue(input: {
+    comicId: string;
+    title: string;
+    sourceUrl: string;
+    fileName: string;
+    coverUrl?: string;
+    wifiOnly?: boolean;
+  }): Promise<DownloadJob>;
+  status(job: DownloadJob): Promise<DownloadJob>;
+  cancel(job: DownloadJob): Promise<void>;
+  retry(job: DownloadJob, wifiOnly?: boolean): Promise<DownloadJob>;
+}
+
+export interface ArchiveService {
+  inspect(archiveUri: string): Promise<{ pageCount: number; format: 'cbz' | 'cbr'; valid: boolean }>;
+  prepare(archiveUri: string, itemId: string): Promise<string[]>;
+  clear(itemId: string): Promise<void>;
+}
+
+export interface LibraryRepository {
+  listItems(): Promise<LibraryItem[]>;
+  getItem(id: string): Promise<LibraryItem | null>;
+  importItem(item: LibraryItem): Promise<void>;
+  deleteItem(id: string): Promise<void>;
+  updateProgress(id: string, currentPage: number, pageCount: number): Promise<void>;
+  listSeries(): Promise<Series[]>;
+  getSeries(id: string): Promise<{ series: Series; items: LibraryItem[] } | null>;
+  createSeries(input: Pick<Series, 'name' | 'startYear' | 'volume'>): Promise<Series>;
+  updateSeries(id: string, input: Partial<Pick<Series, 'name' | 'startYear' | 'volume' | 'coverItemId'>>): Promise<void>;
+  assignSeries(itemIds: string[], seriesId: string | null): Promise<void>;
+  setSeriesItemOrder(seriesId: string, itemIds: string[]): Promise<void>;
+  listSuggestions(): Promise<GroupingSuggestion[]>;
+  confirmSuggestion(suggestionId: string, seriesId?: string): Promise<void>;
+  listReadingLists(): Promise<ReadingList[]>;
+  getReadingList(id: string): Promise<{ list: ReadingList; items: LibraryItem[] } | null>;
+  createReadingList(name: string, description?: string): Promise<ReadingList>;
+  updateReadingList(id: string, name: string, description?: string): Promise<void>;
+  setReadingListItems(listId: string, itemIds: string[]): Promise<void>;
+  deleteSeries(id: string): Promise<void>;
+  deleteReadingList(id: string): Promise<void>;
+  listDownloads(): Promise<DownloadJob[]>;
+  saveDownload(job: DownloadJob): Promise<void>;
+}

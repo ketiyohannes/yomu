@@ -1,0 +1,138 @@
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useLocalSearchParams } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import type { ComicDetails, DownloadOption } from '@/domain/models';
+import { getComicsSource } from '@/services/getComics/GetComicsSource';
+import { downloadService } from '@/services/downloads/AndroidDownloadService';
+import { libraryRepository } from '@/data/SQLiteLibraryRepository';
+import { pickAndImportComic } from '@/services/library/importComic';
+import { useAppStore } from '@/state/appStore';
+import { useYomuTheme } from '@/theme/theme';
+import { Cover } from '@/components/Cover';
+import { InkButton } from '@/components/InkButton';
+import { YomuText } from '@/components/YomuText';
+
+function HeaderButton({ icon, onPress }: { icon: keyof typeof Ionicons.glyphMap; onPress: () => void }) {
+  const { colors } = useYomuTheme();
+  return <Pressable onPress={onPress} style={[styles.roundButton, { backgroundColor: colors.elevated }]}><Ionicons name={icon} size={21} color={colors.ink} /></Pressable>;
+}
+
+export default function ComicDetailsScreen() {
+  const { colors } = useYomuTheme();
+  const params = useLocalSearchParams<{ id: string; url: string }>();
+  const wifiOnly = useAppStore((state) => state.wifiOnly);
+  const refreshLibrary = useAppStore((state) => state.refreshLibrary);
+  const [details, setDetails] = useState<ComicDetails>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState<string>();
+
+  useEffect(() => {
+    let active = true;
+    void getComicsSource.getDetails(params.url).then((value) => active && setDetails(value)).catch((caught) => active && setError(caught instanceof Error ? caught.message : 'Could not load comic.'));
+    return () => { active = false; };
+  }, [params.url]);
+
+  const chooseOption = async (option: DownloadOption) => {
+    if (!details) return;
+    if (option.kind === 'external') {
+      await WebBrowser.openBrowserAsync(option.url, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.FORM_SHEET });
+      return;
+    }
+    setBusy(option.id);
+    try {
+      const job = await downloadService.enqueue({
+        comicId: details.id,
+        title: details.title,
+        sourceUrl: option.url,
+        fileName: `${details.title}.cbz`,
+        coverUrl: details.coverUrl,
+        wifiOnly,
+      });
+      await libraryRepository.saveDownload(job);
+      router.replace('/downloads');
+    } catch (caught) {
+      Alert.alert('Download could not start', caught instanceof Error ? caught.message : 'Please try another link.');
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const importFile = async () => {
+    if (!details) return;
+    try {
+      const item = await pickAndImportComic(details);
+      if (item) {
+        refreshLibrary();
+        Alert.alert('Added to your library', 'Yomu has a grouping suggestion ready for review.', [
+          { text: 'View library', onPress: () => router.replace('/library') },
+          { text: 'Stay here' },
+        ]);
+      }
+    } catch (caught) {
+      Alert.alert('Could not import file', caught instanceof Error ? caught.message : 'The archive could not be read.');
+    }
+  };
+
+  if (!details && !error) return <View style={[styles.center, { backgroundColor: colors.background }]}><ActivityIndicator color={colors.moss} /><YomuText muted>Reading the catalog card…</YomuText></View>;
+  if (!details) return <View style={[styles.center, { backgroundColor: colors.background }]}><YomuText variant="title">Couldn’t open this comic</YomuText><YomuText muted>{error}</YomuText><InkButton label="Go back" onPress={() => router.back()} /></View>;
+
+  return (
+    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
+      <View style={styles.nav}><HeaderButton icon="arrow-back" onPress={() => router.back()} /><YomuText variant="label" muted>COMIC DETAILS</YomuText><HeaderButton icon="bookmark-outline" onPress={() => Alert.alert('Saved locally', 'Download or import the comic to keep it in Yomu.')} /></View>
+      <View style={styles.hero}>
+        <View style={[styles.cover, { shadowColor: colors.shadow }]}><Cover uri={details.coverUrl} width={174} radius={6} /></View>
+        <View style={styles.heroCopy}>
+          <YomuText variant="caption" style={{ color: colors.persimmon, letterSpacing: 1.5 }}>{details.publisher.toUpperCase()}{details.year ? ` · ${details.year}` : ''}</YomuText>
+          <YomuText variant="title" style={{ fontSize: 27, lineHeight: 35 }}>{details.title}</YomuText>
+          <View style={styles.meta}>
+            {details.language ? <YomuText variant="caption" muted>{details.language}</YomuText> : null}
+            {details.imageFormat ? <YomuText variant="caption" muted>• {details.imageFormat}</YomuText> : null}
+          </View>
+        </View>
+      </View>
+      {details.description ? <View style={[styles.description, { borderColor: colors.line }]}><YomuText variant="caption" style={{ color: colors.persimmon, letterSpacing: 1.5 }}>ABOUT THIS ISSUE</YomuText><YomuText muted>{details.description}</YomuText></View> : null}
+      <View style={styles.downloads}>
+        <YomuText variant="title" style={{ fontSize: 21 }}>Choose a copy</YomuText>
+        {details.downloadOptions.length ? details.downloadOptions.map((option) => (
+          <Pressable
+            key={option.id}
+            onPress={() => void chooseOption(option)}
+            disabled={Boolean(busy)}
+            style={({ pressed }) => [styles.option, { backgroundColor: colors.elevated, borderColor: colors.line, opacity: pressed ? 0.7 : 1 }]}
+          >
+            <View style={[styles.hostIcon, { backgroundColor: option.kind === 'direct' ? colors.mossSoft : colors.surface }]}><Ionicons name={option.kind === 'direct' ? 'arrow-down' : 'open-outline'} size={19} color={colors.moss} /></View>
+            <View style={styles.optionCopy}><YomuText variant="label">{option.label}</YomuText><YomuText variant="caption" muted>{option.host}{option.sizeLabel ? ` · ${option.sizeLabel}` : ''}{option.kind === 'external' ? ' · Opens in browser' : ''}</YomuText></View>
+            {busy === option.id ? <ActivityIndicator color={colors.moss} /> : <Ionicons name="chevron-forward" size={18} color={colors.faintInk} />}
+          </Pressable>
+        )) : <YomuText muted>No usable links were found on this page. You can download the file in your browser and import it below.</YomuText>}
+      </View>
+      <View style={[styles.importCard, { backgroundColor: colors.mossSoft }]}>
+        <View style={styles.importCopy}><YomuText variant="label">Already have the file?</YomuText><YomuText variant="caption" muted>Import a CBZ or CBR and keep it associated with this issue.</YomuText></View>
+        <InkButton label="Import" icon="folder-open-outline" kind="ghost" onPress={() => void importFile()} />
+      </View>
+      <YomuText variant="caption" muted style={styles.sourceNote}>Catalog and file links are provided by GetComics. Yomu stores only files you choose on this device.</YomuText>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 48, gap: 28 },
+  nav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  roundButton: { width: 43, height: 43, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  hero: { flexDirection: 'row', alignItems: 'flex-end', gap: 22, marginTop: 6 },
+  cover: { shadowOpacity: 0.22, shadowRadius: 18, shadowOffset: { width: 0, height: 11 }, elevation: 8 },
+  heroCopy: { flex: 1, gap: 10, paddingBottom: 5 },
+  meta: { flexDirection: 'row', gap: 7 },
+  description: { gap: 10, paddingVertical: 20, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
+  downloads: { gap: 12 },
+  option: { minHeight: 72, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  hostIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  optionCopy: { flex: 1, gap: 2 },
+  importCard: { padding: 16, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  importCopy: { flex: 1, gap: 4 },
+  sourceNote: { textAlign: 'center', paddingHorizontal: 12 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 30, gap: 14 },
+});
+

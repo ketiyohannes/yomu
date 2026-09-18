@@ -1,0 +1,114 @@
+export type Publisher = 'Marvel' | 'DC' | 'Image' | 'Other';
+
+export type ComicSummary = {
+  id: string;
+  sourceUrl: string;
+  title: string;
+  coverUrl?: string;
+  excerpt?: string;
+  year?: number;
+  publisher: Publisher;
+  postedAt?: string;
+};
+
+export type DownloadOption = {
+  id: string;
+  label: string;
+  host: string;
+  url: string;
+  sizeLabel?: string;
+  kind: 'direct' | 'external';
+};
+
+export type ComicDetails = ComicSummary & {
+  description: string;
+  language?: string;
+  imageFormat?: string;
+  downloadOptions: DownloadOption[];
+};
+
+export type LibraryStatus = 'unread' | 'reading' | 'completed';
+export type EditionType = 'issue' | 'annual' | 'special' | 'collection';
+
+export type LibraryItem = {
+  id: string;
+  sourceId?: string;
+  sourceUrl?: string;
+  originalTitle: string;
+  displayTitle: string;
+  coverUrl?: string;
+  archiveUri: string;
+  cacheDirectory?: string;
+  issueLabel?: string;
+  issueNumber?: number;
+  editionType: EditionType;
+  publishedYear?: number;
+  seriesId?: string;
+  seriesPosition?: number;
+  pageCount: number;
+  currentPage: number;
+  status: LibraryStatus;
+  addedAt: string;
+  lastReadAt?: string;
+};
+
+export type Series = {
+  id: string;
+  name: string;
+  startYear?: number;
+  volume?: string;
+  coverItemId?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ReadingList = {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ReadingListItem = {
+  listId: string;
+  libraryItemId: string;
+  position: number;
+};
+
+export type GroupingSuggestion = {
+  id: string;
+  libraryItemId: string;
+  suggestedSeriesId?: string;
+  suggestedName: string;
+  suggestedStartYear?: number;
+  confidence: number;
+  reason: string;
+  state: 'pending' | 'accepted' | 'dismissed';
+  createdAt: string;
+};
+
+export type DownloadState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export type DownloadJob = {
+  id: string;
+  nativeId?: string;
+  comicId: string;
+  title: string;
+  sourceUrl: string;
+  destinationUri: string;
+  coverUrl?: string;
+  state: DownloadState;
+  progress: number;
+  bytesDownloaded: number;
+  totalBytes?: number;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PageResult<T> = {
+  items: T[];
+  page: number;
+  hasNextPage: boolean;
+};

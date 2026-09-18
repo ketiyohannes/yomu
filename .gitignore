@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+dist/
+web-build/
+android/.gradle/
+android/app/build/
+modules/*/android/build/
+*.jks
+*.keystore
+.DS_Store
+coverage/
+*.apk
+*.apk.sha256

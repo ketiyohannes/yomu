@@ -1,0 +1,216 @@
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useFocusEffect } from 'expo-router';
+import type { GroupingSuggestion, LibraryItem, LibraryStatus, ReadingList, Series } from '@/domain/models';
+import { libraryRepository } from '@/data/SQLiteLibraryRepository';
+import { pickAndImportComic } from '@/services/library/importComic';
+import { deleteLibraryItem } from '@/services/library/storage';
+import { useAppStore } from '@/state/appStore';
+import { fonts, useYomuTheme } from '@/theme/theme';
+import { YomuText } from '@/components/YomuText';
+import { Cover } from '@/components/Cover';
+import { EmptyState } from '@/components/EmptyState';
+import { InkButton } from '@/components/InkButton';
+
+type ViewMode = 'series' | 'lists' | 'ungrouped';
+const VIEWS: { id: ViewMode; label: string }[] = [
+  { id: 'series', label: 'Series' },
+  { id: 'lists', label: 'Lists' },
+  { id: 'ungrouped', label: 'Ungrouped' },
+];
+const STATUSES: { id: 'all' | LibraryStatus; label: string }[] = [
+  { id: 'all', label: 'All' }, { id: 'reading', label: 'Reading' }, { id: 'unread', label: 'Unread' }, { id: 'completed', label: 'Finished' },
+];
+
+type SeriesView = Series & { items: LibraryItem[] };
+type ListView = ReadingList & { items: LibraryItem[] };
+
+export default function LibraryScreen() {
+  const { colors } = useYomuTheme();
+  const { width } = useWindowDimensions();
+  const revision = useAppStore((state) => state.libraryRevision);
+  const refreshLibrary = useAppStore((state) => state.refreshLibrary);
+  const [view, setView] = useState<ViewMode>('series');
+  const [status, setStatus] = useState<'all' | LibraryStatus>('all');
+  const [query, setQuery] = useState('');
+  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [series, setSeries] = useState<SeriesView[]>([]);
+  const [lists, setLists] = useState<ListView[]>([]);
+  const [suggestions, setSuggestions] = useState<GroupingSuggestion[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [groupModal, setGroupModal] = useState(false);
+  const [listModal, setListModal] = useState(false);
+  const columns = width >= 760 ? 4 : width >= 520 ? 3 : 2;
+
+  const load = useCallback(async () => {
+    const [allItems, allSeries, allLists, pending] = await Promise.all([
+      libraryRepository.listItems(), libraryRepository.listSeries(), libraryRepository.listReadingLists(), libraryRepository.listSuggestions(),
+    ]);
+    setItems(allItems);
+    setSuggestions(pending);
+    setSeries(allSeries.map((entry) => ({ ...entry, items: allItems.filter((item) => item.seriesId === entry.id) })));
+    setLists(await Promise.all(allLists.map(async (entry) => ({ ...entry, items: (await libraryRepository.getReadingList(entry.id))?.items ?? [] }))));
+    setRefreshing(false);
+  }, []);
+
+  useFocusEffect(useCallback(() => { void load(); }, [load, revision]));
+
+  const filteredItems = useMemo(() => items.filter((item) => {
+    const matchesStatus = status === 'all' || item.status === status;
+    const matchesQuery = !query || item.displayTitle.toLowerCase().includes(query.toLowerCase());
+    return matchesStatus && matchesQuery;
+  }), [items, query, status]);
+
+  const visibleSeries = series.filter((entry) => !query || entry.name.toLowerCase().includes(query.toLowerCase()) || entry.items.some((item) => item.displayTitle.toLowerCase().includes(query.toLowerCase())));
+  const visibleLists = lists.filter((entry) => !query || entry.name.toLowerCase().includes(query.toLowerCase()));
+  const ungrouped = filteredItems.filter((item) => !item.seriesId);
+
+  const importFile = async () => {
+    try {
+      const item = await pickAndImportComic();
+      if (item) refreshLibrary();
+    } catch (caught) {
+      Alert.alert('Could not import comic', caught instanceof Error ? caught.message : 'The selected file could not be read.');
+    }
+  };
+
+  const acceptSuggestion = async (suggestion: GroupingSuggestion) => {
+    await libraryRepository.confirmSuggestion(suggestion.id);
+    refreshLibrary();
+  };
+
+  const continueItem = (groupItems: LibraryItem[]) => {
+    const sorted = [...groupItems];
+    const target = sorted.filter((item) => item.status === 'reading').sort((a, b) => (b.lastReadAt ?? '').localeCompare(a.lastReadAt ?? ''))[0]
+      ?? sorted.find((item) => item.status === 'unread')
+      ?? sorted[0];
+    if (target) router.push({ pathname: '/reader/[id]', params: { id: target.id } });
+  };
+
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.headingRow}>
+        <View style={{ flex: 1, gap: 4 }}><YomuText variant="hero" style={{ fontSize: 31 }}>Your quiet shelves.</YomuText><YomuText muted>{items.length ? `${items.length} ${items.length === 1 ? 'comic' : 'comics'}, kept on this device.` : 'A home for the stories you keep.'}</YomuText></View>
+        <Pressable onPress={() => void importFile()} style={[styles.importButton, { backgroundColor: colors.ink }]}><Ionicons name="add" size={22} color={colors.background} /></Pressable>
+      </View>
+      <View style={[styles.search, { backgroundColor: colors.elevated, borderColor: colors.line }]}><Ionicons name="search-outline" size={18} color={colors.moss} /><TextInput value={query} onChangeText={setQuery} placeholder="Search your library" placeholderTextColor={colors.faintInk} style={[styles.searchInput, { color: colors.ink, fontFamily: fonts.regular }]} /></View>
+      <View style={[styles.segmented, { backgroundColor: colors.surface }]}>{VIEWS.map((entry) => <Pressable key={entry.id} onPress={() => { setView(entry.id); setSelected([]); }} style={[styles.segment, entry.id === view && { backgroundColor: colors.elevated }]}><YomuText variant="label" style={{ color: entry.id === view ? colors.ink : colors.secondaryInk }}>{entry.label}</YomuText>{entry.id === 'ungrouped' && ungrouped.length ? <View style={[styles.badge, { backgroundColor: colors.persimmon }]}><YomuText variant="caption" style={{ color: colors.elevated, fontSize: 9 }}>{ungrouped.length}</YomuText></View> : null}</Pressable>)}</View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statuses}>{STATUSES.map((entry) => <Pressable key={entry.id} onPress={() => setStatus(entry.id)} style={[styles.status, { borderColor: status === entry.id ? colors.moss : colors.line, backgroundColor: status === entry.id ? colors.mossSoft : 'transparent' }]}><YomuText variant="caption" style={{ color: status === entry.id ? colors.moss : colors.secondaryInk }}>{entry.label}</YomuText></Pressable>)}</ScrollView>
+      {view === 'ungrouped' && selected.length ? <View style={[styles.selectionBar, { backgroundColor: colors.mossSoft }]}><YomuText variant="label">{selected.length} selected</YomuText><InkButton label="Group into series" kind="ghost" icon="albums-outline" onPress={() => setGroupModal(true)} /></View> : null}
+    </View>
+  );
+
+  let data: (SeriesView | ListView | LibraryItem)[] = view === 'series' ? visibleSeries : view === 'lists' ? visibleLists : ungrouped;
+  if (status !== 'all' && view !== 'ungrouped') {
+    data = data.filter((group) => 'items' in group && group.items.some((item) => item.status === status));
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <FlatList
+        key={`${view}-${columns}`}
+        data={data}
+        numColumns={view === 'ungrouped' ? 1 : columns}
+        keyExtractor={(entry) => entry.id}
+        contentContainerStyle={styles.content}
+        columnWrapperStyle={view !== 'ungrouped' ? { gap: 14 } : undefined}
+        ItemSeparatorComponent={() => <View style={{ height: view === 'ungrouped' ? 10 : 24 }} />}
+        ListHeaderComponent={header}
+        ListEmptyComponent={<EmptyState
+          icon={view === 'series' ? 'albums-outline' : view === 'lists' ? 'list-outline' : 'file-tray-outline'}
+          title={view === 'series' ? 'No series yet' : view === 'lists' ? 'No reading lists yet' : 'Everything is grouped'}
+          message={view === 'series' ? 'Import a comic, then confirm Yomu’s series suggestion.' : view === 'lists' ? 'Create a reading order that can cross series and events.' : 'New and unconfirmed comics will wait here.'}
+          action={view === 'lists' ? <InkButton label="Create a list" icon="add" onPress={() => setListModal(true)} /> : !items.length ? <InkButton label="Import comic" icon="folder-open-outline" onPress={() => void importFile()} /> : undefined}
+        />}
+        renderItem={({ item }) => view === 'series' ? (
+          <SeriesCard entry={item as SeriesView} width={(width - 40 - 14 * (columns - 1)) / columns} onOpen={() => router.push({ pathname: '/series/[id]', params: { id: item.id } })} onContinue={() => continueItem((item as SeriesView).items)} />
+        ) : view === 'lists' ? (
+          <ListCard entry={item as ListView} width={(width - 40 - 14 * (columns - 1)) / columns} onOpen={() => router.push({ pathname: '/list/[id]', params: { id: item.id } })} />
+        ) : (
+          <UngroupedRow
+            item={item as LibraryItem}
+            selected={selected.includes(item.id)}
+            suggestion={suggestions.find((entry) => entry.libraryItemId === item.id)}
+            onToggle={() => setSelected((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id])}
+            onAccept={(suggestion) => void acceptSuggestion(suggestion)}
+            onRead={() => router.push({ pathname: '/reader/[id]', params: { id: item.id } })}
+            onDelete={() => Alert.alert('Delete comic?', 'The archive, extracted pages, and library record will be removed from this device.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { await deleteLibraryItem(item as LibraryItem); refreshLibrary(); } }])}
+          />
+        )}
+        refreshControl={<RefreshControl tintColor={colors.moss} refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} />}
+      />
+      {view === 'lists' && lists.length ? <Pressable onPress={() => setListModal(true)} style={[styles.fab, { backgroundColor: colors.ink }]}><Ionicons name="add" size={25} color={colors.background} /></Pressable> : null}
+      <GroupModal visible={groupModal} itemIds={selected} series={series} onClose={() => setGroupModal(false)} onDone={() => { setGroupModal(false); setSelected([]); refreshLibrary(); }} />
+      <NewListModal visible={listModal} onClose={() => setListModal(false)} onDone={(id) => { setListModal(false); refreshLibrary(); router.push({ pathname: '/list/[id]', params: { id } }); }} />
+    </View>
+  );
+}
+
+function SeriesCard({ entry, width, onOpen, onContinue }: { entry: SeriesView; width: number; onOpen: () => void; onContinue: () => void }) {
+  const { colors } = useYomuTheme();
+  const coverItem = entry.items.find((item) => item.id === entry.coverItemId) ?? entry.items[0];
+  const reading = entry.items.filter((item) => item.status === 'completed').length;
+  return <Pressable onPress={onOpen} style={({ pressed }) => [styles.groupCard, { width, opacity: pressed ? 0.72 : 1 }]}><Cover uri={coverItem?.coverUrl} width={width} /><View style={styles.groupCopy}><YomuText variant="label" numberOfLines={2}>{entry.name}</YomuText><YomuText variant="caption" muted>{entry.items.length} {entry.items.length === 1 ? 'item' : 'items'}{entry.startYear ? ` · ${entry.startYear}` : ''}</YomuText>{reading > 0 && reading < entry.items.length ? <Pressable onPress={onContinue} style={styles.continue}><View style={[styles.dot, { backgroundColor: colors.persimmon }]} /><YomuText variant="caption" style={{ color: colors.persimmon }}>Continue</YomuText></Pressable> : null}</View></Pressable>;
+}
+
+function ListCard({ entry, width, onOpen }: { entry: ListView; width: number; onOpen: () => void }) {
+  const { colors } = useYomuTheme();
+  const previewWidth = width * 0.54;
+  return <Pressable onPress={onOpen} style={({ pressed }) => [styles.groupCard, { width, opacity: pressed ? 0.72 : 1 }]}><View style={[styles.listCollage, { height: width * 1.52, backgroundColor: colors.surface }]}>{entry.items.slice(0, 3).map((item, index) => <View key={item.id} style={{ position: 'absolute', left: index * (width * 0.14) + 8, top: index * 10 + 8, transform: [{ rotate: `${(index - 1) * 2.4}deg` }] }}><Cover uri={item.coverUrl} width={previewWidth} /></View>)}{!entry.items.length ? <Ionicons name="list-outline" size={34} color={colors.moss} /> : null}</View><View style={styles.groupCopy}><YomuText variant="label" numberOfLines={2}>{entry.name}</YomuText><YomuText variant="caption" muted>{entry.items.length} in reading order</YomuText></View></Pressable>;
+}
+
+function UngroupedRow({ item, suggestion, selected, onToggle, onAccept, onRead, onDelete }: { item: LibraryItem; suggestion?: GroupingSuggestion; selected: boolean; onToggle: () => void; onAccept: (suggestion: GroupingSuggestion) => void; onRead: () => void; onDelete: () => void }) {
+  const { colors } = useYomuTheme();
+  return <View style={[styles.issueRow, { backgroundColor: colors.elevated, borderColor: selected ? colors.moss : colors.line }]}><Pressable onPress={onToggle} style={styles.check}><Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={23} color={selected ? colors.moss : colors.faintInk} /></Pressable><Pressable onPress={onRead}><Cover uri={item.coverUrl} width={54} /></Pressable><View style={styles.issueCopy}><YomuText variant="label" numberOfLines={2}>{item.displayTitle}</YomuText>{suggestion ? <><YomuText variant="caption" muted>Suggested: {suggestion.suggestedName}{suggestion.suggestedStartYear ? ` (${suggestion.suggestedStartYear})` : ''}</YomuText><Pressable onPress={() => onAccept(suggestion)} style={styles.accept}><Ionicons name="sparkles-outline" size={14} color={colors.moss} /><YomuText variant="caption" style={{ color: colors.moss }}>Confirm suggestion</YomuText></Pressable></> : <YomuText variant="caption" muted>No suggestion available</YomuText>}</View><Pressable onPress={onRead} style={styles.readButton}><Ionicons name="book-outline" size={19} color={colors.ink} /></Pressable><Pressable onPress={onDelete} hitSlop={8}><Ionicons name="ellipsis-vertical" size={18} color={colors.faintInk} /></Pressable></View>;
+}
+
+function GroupModal({ visible, itemIds, series, onClose, onDone }: { visible: boolean; itemIds: string[]; series: Series[]; onClose: () => void; onDone: () => void }) {
+  const { colors } = useYomuTheme();
+  const [name, setName] = useState('');
+  const [year, setYear] = useState('');
+  const assign = async (seriesId: string) => { await libraryRepository.assignSeries(itemIds, seriesId); onDone(); };
+  const create = async () => { if (!name.trim()) return; const result = await libraryRepository.createSeries({ name: name.trim(), startYear: year ? Number(year) : undefined, volume: undefined }); await assign(result.id); setName(''); setYear(''); };
+  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}><Pressable style={styles.scrim} onPress={onClose} /><View style={[styles.sheet, { backgroundColor: colors.elevated }]}><View style={styles.sheetHandle} /><YomuText variant="title">Group {itemIds.length} {itemIds.length === 1 ? 'comic' : 'comics'}</YomuText>{series.length ? <><YomuText variant="caption" muted>CHOOSE AN EXISTING SERIES</YomuText><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>{series.map((entry) => <Pressable key={entry.id} onPress={() => void assign(entry.id)} style={[styles.seriesChoice, { borderColor: colors.line }]}><YomuText variant="label" numberOfLines={2}>{entry.name}</YomuText><YomuText variant="caption" muted>{entry.startYear ?? 'Start year unknown'}</YomuText></Pressable>)}</ScrollView></> : null}<YomuText variant="caption" muted>OR CREATE A SERIES</YomuText><TextInput value={name} onChangeText={setName} placeholder="Series name" placeholderTextColor={colors.faintInk} style={[styles.modalInput, { color: colors.ink, borderColor: colors.line, fontFamily: fonts.regular }]} /><TextInput value={year} onChangeText={setYear} keyboardType="number-pad" placeholder="Start year (optional)" placeholderTextColor={colors.faintInk} style={[styles.modalInput, { color: colors.ink, borderColor: colors.line, fontFamily: fonts.regular }]} /><InkButton label="Create and group" onPress={() => void create()} disabled={!name.trim()} /></View></Modal>;
+}
+
+function NewListModal({ visible, onClose, onDone }: { visible: boolean; onClose: () => void; onDone: (id: string) => void }) {
+  const { colors } = useYomuTheme();
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const create = async () => { if (!name.trim()) return; const list = await libraryRepository.createReadingList(name.trim(), description.trim() || undefined); setName(''); setDescription(''); onDone(list.id); };
+  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}><Pressable style={styles.scrim} onPress={onClose} /><View style={[styles.sheet, { backgroundColor: colors.elevated }]}><View style={styles.sheetHandle} /><YomuText variant="title">New reading list</YomuText><YomuText muted>Build a creator run, crossover, or your own path through the shelves.</YomuText><TextInput value={name} onChangeText={setName} placeholder="List name" placeholderTextColor={colors.faintInk} style={[styles.modalInput, { color: colors.ink, borderColor: colors.line, fontFamily: fonts.regular }]} /><TextInput value={description} onChangeText={setDescription} multiline placeholder="A short note (optional)" placeholderTextColor={colors.faintInk} style={[styles.modalInput, styles.descriptionInput, { color: colors.ink, borderColor: colors.line, fontFamily: fonts.regular }]} /><InkButton label="Create list" onPress={() => void create()} disabled={!name.trim()} /></View></Modal>;
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 20, paddingBottom: 100 },
+  header: { gap: 18, paddingTop: 20, paddingBottom: 24 },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  importButton: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  search: { height: 50, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 15 },
+  searchInput: { flex: 1, fontSize: 15 },
+  segmented: { borderRadius: 15, padding: 4, flexDirection: 'row' },
+  segment: { flex: 1, minHeight: 40, borderRadius: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },
+  badge: { minWidth: 17, height: 17, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  statuses: { gap: 8 },
+  status: { paddingVertical: 7, paddingHorizontal: 13, borderRadius: 99, borderWidth: 1 },
+  selectionBar: { padding: 10, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  groupCard: { gap: 9 },
+  groupCopy: { gap: 3 },
+  continue: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  listCollage: { borderRadius: 5, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  issueRow: { borderRadius: 16, borderWidth: 1, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 11 },
+  check: { padding: 2 },
+  issueCopy: { flex: 1, gap: 3 },
+  accept: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  readButton: { padding: 10 },
+  fab: { position: 'absolute', right: 24, bottom: 24, width: 55, height: 55, borderRadius: 28, alignItems: 'center', justifyContent: 'center', elevation: 6 },
+  scrim: { position: 'absolute', inset: 0, backgroundColor: 'rgba(8, 10, 8, 0.48)' },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 22, paddingBottom: 36, gap: 16 },
+  sheetHandle: { width: 42, height: 4, borderRadius: 2, backgroundColor: '#94978E', opacity: 0.5, alignSelf: 'center', marginBottom: 2 },
+  seriesChoice: { width: 150, minHeight: 76, borderRadius: 14, borderWidth: 1, padding: 12, gap: 4 },
+  modalInput: { minHeight: 48, borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, fontSize: 15 },
+  descriptionInput: { height: 88, paddingTop: 12, textAlignVertical: 'top' },
+});

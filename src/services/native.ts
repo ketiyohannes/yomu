@@ -1,0 +1,22 @@
+import { requireOptionalNativeModule } from 'expo-modules-core';
+
+export type NativeDownloadStatus = {
+  id: string;
+  state: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  bytesDownloaded: number;
+  totalBytes?: number;
+  destinationUri?: string;
+  error?: string;
+};
+
+export type YomuNativeModule = {
+  enqueueDownload(url: string, fileName: string, wifiOnly: boolean): Promise<{ id: string; destinationUri: string }>;
+  queryDownload(id: string): Promise<NativeDownloadStatus>;
+  cancelDownload(id: string): Promise<void>;
+  inspectArchive(archiveUri: string): Promise<{ pageCount: number; format: 'cbz' | 'cbr'; valid: boolean }>;
+  prepareArchive(archiveUri: string, itemId: string): Promise<string[]>;
+  clearArchiveCache(itemId: string): Promise<void>;
+};
+
+export const YomuNative = requireOptionalNativeModule<YomuNativeModule>('YomuNative');
+
