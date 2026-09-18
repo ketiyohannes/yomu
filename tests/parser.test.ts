@@ -27,12 +27,13 @@ describe('GetComics parsing', () => {
         <p>Language : English | Image Format : JPG | Year : 2025 | Size : 84 MB</p>
         <a class="aio-red" href="https://getcomics.org/dls/opaque-token">DOWNLOAD NOW</a>
         <a class="aio-blue" href="https://1024terabox.com/s/file">TERABOX</a>
-        <a href="https://example.com/read">READ ONLINE</a>
+        <a href="https://readcomicsonline.ru/comic/amazing-spider-man-2025/1">READ ONLINE</a>
       </div></article></body></html>`;
     const result = parseDetails(html, 'https://getcomics.org/marvel/spider-man/');
     expect(result.coverUrl).toBe('https://img.test/spidey.jpg');
     expect(result.downloadOptions.map((option) => option.kind)).toEqual(['direct', 'external']);
     expect(result.downloadOptions.some((option) => /read online/i.test(option.label))).toBe(false);
+    expect(result.readOnlineUrl).toBe('https://readcomicsonline.ru/comic/amazing-spider-man-2025/1');
+    expect(result.sourceSeriesKey).toBe('readcomicsonline:amazing-spider-man-2025');
   });
 });
-

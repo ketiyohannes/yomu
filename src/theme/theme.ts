@@ -2,16 +2,16 @@ import { useColorScheme } from 'react-native';
 import { useAppStore } from '@/state/appStore';
 
 export const lightColors = {
-  background: '#F4F0E7',
-  surface: '#ECE6D9',
-  elevated: '#FCF9F1',
+  background: '#F7F7F4',
+  surface: '#EEEEEA',
+  elevated: '#FFFFFF',
   ink: '#272925',
   secondaryInk: '#6D6E65',
   faintInk: '#929287',
   moss: '#526755',
   mossSoft: '#D7DFD2',
   persimmon: '#A85C42',
-  line: '#D8D0C1',
+  line: '#D8D9D3',
   shadow: '#322D24',
   reader: '#171816',
   danger: '#9B473F',
@@ -43,8 +43,7 @@ export function useYomuTheme() {
 }
 
 export const fonts = {
-  regular: 'NotoSerifJP_400Regular',
-  medium: 'NotoSerifJP_500Medium',
-  semibold: 'NotoSerifJP_600SemiBold',
+  regular: 'NotoSerifJP_500Medium',
+  medium: 'NotoSerifJP_600SemiBold',
+  semibold: 'NotoSerifJP_700Bold',
 };
-

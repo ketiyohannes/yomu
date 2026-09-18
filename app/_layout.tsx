@@ -4,16 +4,16 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
-import { NotoSerifJP_400Regular } from '@expo-google-fonts/noto-serif-jp/400Regular';
 import { NotoSerifJP_500Medium } from '@expo-google-fonts/noto-serif-jp/500Medium';
 import { NotoSerifJP_600SemiBold } from '@expo-google-fonts/noto-serif-jp/600SemiBold';
+import { NotoSerifJP_700Bold } from '@expo-google-fonts/noto-serif-jp/700Bold';
 import { getDatabase } from '@/data/database';
 import { reconcileDownloads } from '@/services/downloads/reconcileDownloads';
 import { useAppStore } from '@/state/appStore';
 import { useYomuTheme } from '@/theme/theme';
 
 export default function RootLayout() {
-  const [loaded] = useFonts({ NotoSerifJP_400Regular, NotoSerifJP_500Medium, NotoSerifJP_600SemiBold });
+  const [loaded] = useFonts({ NotoSerifJP_500Medium, NotoSerifJP_600SemiBold, NotoSerifJP_700Bold });
   const hydrate = useAppStore((state) => state.hydrate);
   const hydrated = useAppStore((state) => state.hydrated);
   const refreshLibrary = useAppStore((state) => state.refreshLibrary);
@@ -47,6 +47,7 @@ export default function RootLayout() {
       }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="comic/[id]" />
+        <Stack.Screen name="source-series/[id]" />
         <Stack.Screen name="series/[id]" />
         <Stack.Screen name="list/[id]" />
         <Stack.Screen name="reader/[id]" options={{ animation: 'fade', gestureEnabled: false }} />

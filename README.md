@@ -5,13 +5,14 @@ Yomu is a private, Android-first comic library for browsing GetComics, downloadi
 ## What is implemented
 
 - Live GetComics browsing, publisher filters, paginated search, comic details, and download-link classification.
+- Publication-run grouping in search using source-backed run identifiers, with bookmarked runs and automatic assignment of their downloaded issues.
 - Android DownloadManager integration for background transfers, notifications, cancellation, retry, and launch-time reconciliation.
 - CBZ/ZIP and CBR/RAR inspection and extraction in a local Android module, with path traversal, page-count, and extraction-size guards.
 - Device-only SQLite library with versioned migration, reading progress, download jobs, series, grouping suggestions, and ordered reading lists.
 - Confirmation-based series grouping, batch assignment, persistent corrections, editable series covers, and safe ungrouping/deletion.
 - Custom reading lists with shared comic files/progress and drag-to-reorder reading order.
 - Full-screen paged reader with pinch/double-tap zoom, page jump, hidden controls, and automatic progress.
-- Warm ivory and muted charcoal themes with system/light/dark selection and a restrained Japanese reading-room design.
+- Off-white and muted charcoal themes with system/light/dark selection, stronger Noto Serif typography, and a restrained Japanese reading-room design.
 
 ## Run locally
 
@@ -49,17 +50,13 @@ npm run typecheck
 npm test
 ```
 
-## Install this build
+## Install a local build
 
-The ready-to-install universal APK is [Yomu-0.1.0.apk](./Yomu-0.1.0.apk). It supports Android 7.0 (API 24) and newer and includes arm64, 32-bit ARM, x86, and x86_64 native libraries.
-
-Install it from the device file browser, or with Android Platform Tools:
+After running `npm run build:apk`, install the generated APK from the device file browser or with Android Platform Tools:
 
 ```sh
-adb install -r Yomu-0.1.0.apk
+adb install -r android/app/build/outputs/apk/release/app-release.apk
 ```
-
-Verify the download with [Yomu-0.1.0.apk.sha256](./Yomu-0.1.0.apk.sha256).
 
 ## Architecture
 

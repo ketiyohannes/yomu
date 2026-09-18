@@ -84,6 +84,41 @@ const MIGRATIONS = [
   `
   ALTER TABLE library_items ADD COLUMN series_position INTEGER;
   `,
+  `
+  CREATE TABLE IF NOT EXISTS source_series (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    source_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    publisher TEXT NOT NULL,
+    start_year INTEGER,
+    cover_url TEXT,
+    local_series_id TEXT REFERENCES series(id) ON DELETE SET NULL,
+    bookmarked_at TEXT,
+    last_refreshed_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(source, source_key)
+  );
+  CREATE TABLE IF NOT EXISTS source_series_issues (
+    source_series_id TEXT NOT NULL REFERENCES source_series(id) ON DELETE CASCADE,
+    source_id TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    cover_url TEXT,
+    excerpt TEXT,
+    publisher TEXT NOT NULL,
+    published_year INTEGER,
+    posted_at TEXT,
+    issue_label TEXT,
+    issue_number REAL,
+    edition_type TEXT NOT NULL DEFAULT 'issue',
+    discovered_at TEXT NOT NULL,
+    PRIMARY KEY (source_series_id, source_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_source_series_bookmarked ON source_series(bookmarked_at);
+  CREATE INDEX IF NOT EXISTS idx_source_issue_id ON source_series_issues(source_id);
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;

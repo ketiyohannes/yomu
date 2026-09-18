@@ -5,6 +5,9 @@ import type {
   LibraryItem,
   ReadingList,
   Series,
+  SourceSeries,
+  SourceSeriesCandidate,
+  SourceSeriesIssue,
 } from '@/domain/models';
 import { compareLibraryItems, parseComicIdentity, suggestSeries } from '@/domain/grouping';
 import type { LibraryRepository } from '@/services/contracts';
@@ -94,6 +97,42 @@ function toDownload(row: Row): DownloadJob {
   };
 }
 
+function toSourceSeries(row: Row): SourceSeries {
+  return {
+    id: String(row.id),
+    source: row.source as SourceSeries['source'],
+    sourceKey: String(row.source_key),
+    name: String(row.name),
+    publisher: row.publisher as SourceSeries['publisher'],
+    startYear: number(row.start_year),
+    coverUrl: text(row.cover_url),
+    localSeriesId: text(row.local_series_id),
+    bookmarkedAt: text(row.bookmarked_at),
+    lastRefreshedAt: String(row.last_refreshed_at),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+    issueCount: Number(row.issue_count ?? 0),
+  };
+}
+
+function toSourceSeriesIssue(row: Row): SourceSeriesIssue {
+  return {
+    id: String(row.source_id),
+    sourceSeriesId: String(row.source_series_id),
+    sourceUrl: String(row.source_url),
+    title: String(row.title),
+    coverUrl: text(row.cover_url),
+    excerpt: text(row.excerpt),
+    publisher: row.publisher as SourceSeriesIssue['publisher'],
+    year: number(row.published_year),
+    postedAt: text(row.posted_at),
+    issueLabel: text(row.issue_label),
+    issueNumber: number(row.issue_number),
+    editionType: row.edition_type as SourceSeriesIssue['editionType'],
+    discoveredAt: String(row.discovered_at),
+  };
+}
+
 export class SQLiteLibraryRepository implements LibraryRepository {
   private db(): Promise<SQLiteDatabase> { return getDatabase(); }
 
@@ -111,6 +150,14 @@ export class SQLiteLibraryRepository implements LibraryRepository {
     const identity = parseComicIdentity(item.originalTitle);
     const allSeries = await this.listSeries();
     const suggestion = suggestSeries(identity, allSeries);
+    const mapped = item.seriesId || !item.sourceId ? undefined : await db.getFirstAsync<Row>(
+      `SELECT s.local_series_id FROM source_series s
+       JOIN source_series_issues i ON i.source_series_id = s.id
+       WHERE i.source_id = ? AND s.bookmarked_at IS NOT NULL AND s.local_series_id IS NOT NULL
+       LIMIT 1`,
+      item.sourceId,
+    );
+    const targetSeriesId = item.seriesId ?? text(mapped?.local_series_id);
     await db.withTransactionAsync(async () => {
       await db.runAsync(
         `INSERT INTO library_items (
@@ -124,10 +171,10 @@ export class SQLiteLibraryRepository implements LibraryRepository {
         item.id, item.sourceId ?? null, item.sourceUrl ?? null, item.originalTitle, item.displayTitle,
         item.coverUrl ?? null, item.archiveUri, item.cacheDirectory ?? null, item.issueLabel ?? identity.issueLabel ?? null,
         item.issueNumber ?? identity.issueNumber ?? null, item.editionType ?? identity.editionType,
-        item.publishedYear ?? identity.publishedYear ?? null, item.seriesId ?? null, item.pageCount, item.currentPage,
+        item.publishedYear ?? identity.publishedYear ?? null, targetSeriesId ?? null, item.pageCount, item.currentPage,
         item.status, item.addedAt, item.lastReadAt ?? null,
       );
-      if (!item.seriesId) {
+      if (!targetSeriesId) {
         await db.runAsync(
           `INSERT INTO grouping_suggestions (
             id, library_item_id, suggested_series_id, suggested_name, suggested_start_year,
@@ -315,6 +362,97 @@ export class SQLiteLibraryRepository implements LibraryRepository {
       job.id, job.nativeId ?? null, job.comicId, job.title, job.sourceUrl, job.destinationUri, job.coverUrl ?? null,
       job.state, job.progress, job.bytesDownloaded, job.totalBytes ?? null, job.error ?? null, job.createdAt, job.updatedAt,
     );
+  }
+
+  async saveSourceSeries(candidate: SourceSeriesCandidate) {
+    const db = await this.db();
+    const existing = await db.getFirstAsync<Row>(
+      'SELECT id FROM source_series WHERE source = ? AND source_key = ?', candidate.source, candidate.sourceKey,
+    );
+    const id = existing ? String(existing.id) : makeId('source-series');
+    const now = new Date().toISOString();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `INSERT INTO source_series (
+          id, source, source_key, name, publisher, start_year, cover_url, last_refreshed_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(source, source_key) DO UPDATE SET
+          name = excluded.name, publisher = excluded.publisher,
+          start_year = COALESCE(source_series.start_year, excluded.start_year),
+          cover_url = COALESCE(excluded.cover_url, source_series.cover_url),
+          last_refreshed_at = excluded.last_refreshed_at, updated_at = excluded.updated_at`,
+        id, candidate.source, candidate.sourceKey, candidate.name, candidate.publisher,
+        candidate.startYear ?? null, candidate.coverUrl ?? null, now, now, now,
+      );
+      for (const issue of candidate.issues) {
+        await db.runAsync(
+          `INSERT INTO source_series_issues (
+            source_series_id, source_id, source_url, title, cover_url, excerpt, publisher, published_year,
+            posted_at, issue_label, issue_number, edition_type, discovered_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(source_series_id, source_id) DO UPDATE SET
+            source_url = excluded.source_url, title = excluded.title,
+            cover_url = COALESCE(excluded.cover_url, source_series_issues.cover_url),
+            excerpt = COALESCE(excluded.excerpt, source_series_issues.excerpt),
+            published_year = COALESCE(excluded.published_year, source_series_issues.published_year),
+            posted_at = COALESCE(excluded.posted_at, source_series_issues.posted_at),
+            issue_label = COALESCE(excluded.issue_label, source_series_issues.issue_label),
+            issue_number = COALESCE(excluded.issue_number, source_series_issues.issue_number),
+            edition_type = excluded.edition_type`,
+          id, issue.id, issue.sourceUrl, issue.title, issue.coverUrl ?? null, issue.excerpt ?? null,
+          issue.publisher, issue.year ?? null, issue.postedAt ?? null, issue.issueLabel ?? null,
+          issue.issueNumber ?? null, issue.editionType, issue.discoveredAt,
+        );
+      }
+    });
+    return (await this.getSourceSeries(id))!.series;
+  }
+
+  async listBookmarkedSourceSeries() {
+    const rows = await (await this.db()).getAllAsync<Row>(
+      `SELECT s.*, COUNT(i.source_id) AS issue_count FROM source_series s
+       LEFT JOIN source_series_issues i ON i.source_series_id = s.id
+       WHERE s.bookmarked_at IS NOT NULL GROUP BY s.id ORDER BY s.bookmarked_at DESC`,
+    );
+    return rows.map(toSourceSeries);
+  }
+
+  async getSourceSeries(id: string) {
+    const db = await this.db();
+    const row = await db.getFirstAsync<Row>(
+      `SELECT s.*, COUNT(i.source_id) AS issue_count FROM source_series s
+       LEFT JOIN source_series_issues i ON i.source_series_id = s.id
+       WHERE s.id = ? GROUP BY s.id`, id,
+    );
+    if (!row) return null;
+    const issues = (await db.getAllAsync<Row>(
+      `SELECT * FROM source_series_issues WHERE source_series_id = ?
+       ORDER BY CASE edition_type WHEN 'issue' THEN 0 WHEN 'annual' THEN 1 WHEN 'special' THEN 2 ELSE 3 END,
+       issue_number IS NULL, issue_number, title`, id,
+    )).map(toSourceSeriesIssue);
+    return { series: toSourceSeries(row), issues };
+  }
+
+  async setSourceSeriesBookmarked(id: string, bookmarked: boolean) {
+    const db = await this.db();
+    const current = await db.getFirstAsync<Row>('SELECT * FROM source_series WHERE id = ?', id);
+    if (!current) throw new Error('This series is no longer available.');
+    const now = new Date().toISOString();
+    await db.withTransactionAsync(async () => {
+      let localSeriesId = text(current.local_series_id);
+      if (bookmarked && !localSeriesId) {
+        localSeriesId = makeId('series');
+        await db.runAsync(
+          'INSERT INTO series(id, name, start_year, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+          localSeriesId, String(current.name), number(current.start_year) ?? null, now, now,
+        );
+      }
+      await db.runAsync(
+        'UPDATE source_series SET local_series_id = ?, bookmarked_at = ?, updated_at = ? WHERE id = ?',
+        localSeriesId ?? null, bookmarked ? (text(current.bookmarked_at) ?? now) : null, now, id,
+      );
+    });
+    return (await this.getSourceSeries(id))!.series;
   }
 }
 

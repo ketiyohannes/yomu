@@ -24,7 +24,37 @@ export type ComicDetails = ComicSummary & {
   description: string;
   language?: string;
   imageFormat?: string;
+  readOnlineUrl?: string;
+  sourceSeriesKey?: string;
   downloadOptions: DownloadOption[];
+};
+
+export type SourceSeriesIssue = ComicSummary & {
+  sourceSeriesId?: string;
+  issueLabel?: string;
+  issueNumber?: number;
+  editionType: EditionType;
+  discoveredAt: string;
+};
+
+export type SourceSeriesCandidate = {
+  source: 'getcomics';
+  sourceKey: string;
+  name: string;
+  publisher: Publisher;
+  startYear?: number;
+  coverUrl?: string;
+  issues: SourceSeriesIssue[];
+};
+
+export type SourceSeries = Omit<SourceSeriesCandidate, 'issues'> & {
+  id: string;
+  localSeriesId?: string;
+  bookmarkedAt?: string;
+  lastRefreshedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  issueCount: number;
 };
 
 export type LibraryStatus = 'unread' | 'reading' | 'completed';

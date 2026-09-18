@@ -1,5 +1,6 @@
-import type { ComicDetails, ComicSummary, DownloadOption, PageResult } from '@/domain/models';
+import type { ComicDetails, ComicSummary, DownloadOption, PageResult, SourceSeriesCandidate } from '@/domain/models';
 import type { ComicSource } from '@/services/contracts';
+import { groupSourceSeries, sourceSeriesSlug } from '../../domain/sourceSeries';
 import { hasNextPage, parseDetails, parseListing } from './parser';
 
 const BASE_URL = 'https://getcomics.org';
@@ -50,6 +51,39 @@ export class GetComicsSource implements ComicSource {
 
   async getDetails(sourceUrl: string): Promise<ComicDetails> {
     return parseDetails(await this.request(sourceUrl), sourceUrl);
+  }
+
+  async groupIssues(items: ComicSummary[]) {
+    const details: ComicDetails[] = [];
+    const failed: ComicSummary[] = [];
+    const concurrency = 4;
+    for (let index = 0; index < items.length; index += concurrency) {
+      const batch = items.slice(index, index + concurrency);
+      const settled = await Promise.allSettled(batch.map((item) => this.getDetails(item.sourceUrl)));
+      settled.forEach((result, offset) => {
+        if (result.status === 'fulfilled') details.push(result.value);
+        else failed.push(batch[offset]);
+      });
+    }
+    const grouped = groupSourceSeries(details);
+    return { groups: grouped.groups, ungrouped: [...grouped.ungrouped, ...failed] };
+  }
+
+  async discoverSeries(sourceKey: string, name: string): Promise<SourceSeriesCandidate | null> {
+    const queries = [sourceSeriesSlug(sourceKey), name];
+    const seen = new Map<string, ComicSummary>();
+    for (const query of queries) {
+      for (let page = 1; page <= 5; page += 1) {
+        const result = await this.search(query, page);
+        result.items.forEach((item) => seen.set(item.id, item));
+        if (!result.hasNextPage) break;
+      }
+      const grouped = await this.groupIssues([...seen.values()]);
+      const match = grouped.groups.find((group) => group.sourceKey === sourceKey);
+      if (match && (match.issues.length > 1 || query === name)) return match;
+    }
+    const grouped = await this.groupIssues([...seen.values()]);
+    return grouped.groups.find((group) => group.sourceKey === sourceKey) ?? null;
   }
 
   async resolveDownload(option: DownloadOption): Promise<DownloadOption> {

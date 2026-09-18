@@ -6,7 +6,7 @@ import { fonts, useYomuTheme } from '@/theme/theme';
 export default function TabLayout() {
   const { colors } = useYomuTheme();
   return (
-    <Tabs screenOptions={{
+    <Tabs initialRouteName="index" screenOptions={{
       headerShown: true,
       headerStyle: { backgroundColor: colors.background },
       headerShadowVisible: false,
@@ -29,13 +29,13 @@ export default function TabLayout() {
       tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 10, letterSpacing: 0.45 },
     }}>
       <Tabs.Screen name="index" options={{
-        title: 'Discover',
-        headerTitle: 'Yomu  読む',
-        tabBarIcon: ({ color, size }) => <Ionicons name="compass-outline" color={color} size={size} />,
-      }} />
-      <Tabs.Screen name="library" options={{
         title: 'Library',
+        headerTitle: 'Yomu  読む',
         tabBarIcon: ({ color, size }) => <Ionicons name="library-outline" color={color} size={size} />,
+      }} />
+      <Tabs.Screen name="search" options={{
+        title: 'Search',
+        tabBarIcon: ({ color, size }) => <Ionicons name="search-outline" color={color} size={size} />,
       }} />
       <Tabs.Screen name="downloads" options={{
         title: 'Downloads',
@@ -46,4 +46,3 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({ settings: { padding: 12, marginRight: 8 } });
-

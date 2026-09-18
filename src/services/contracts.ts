@@ -8,12 +8,17 @@ import type {
   PageResult,
   ReadingList,
   Series,
+  SourceSeries,
+  SourceSeriesCandidate,
+  SourceSeriesIssue,
 } from '@/domain/models';
 
 export interface ComicSource {
   browse(page?: number, publisher?: string): Promise<PageResult<ComicSummary>>;
   search(query: string, page?: number): Promise<PageResult<ComicSummary>>;
   getDetails(sourceUrl: string): Promise<ComicDetails>;
+  groupIssues(items: ComicSummary[]): Promise<{ groups: SourceSeriesCandidate[]; ungrouped: ComicSummary[] }>;
+  discoverSeries(sourceKey: string, name: string): Promise<SourceSeriesCandidate | null>;
   resolveDownload(option: DownloadOption): Promise<DownloadOption>;
 }
 
@@ -60,4 +65,8 @@ export interface LibraryRepository {
   deleteReadingList(id: string): Promise<void>;
   listDownloads(): Promise<DownloadJob[]>;
   saveDownload(job: DownloadJob): Promise<void>;
+  saveSourceSeries(candidate: SourceSeriesCandidate): Promise<SourceSeries>;
+  listBookmarkedSourceSeries(): Promise<SourceSeries[]>;
+  getSourceSeries(id: string): Promise<{ series: SourceSeries; issues: SourceSeriesIssue[] } | null>;
+  setSourceSeriesBookmarked(id: string, bookmarked: boolean): Promise<SourceSeries>;
 }

@@ -3,7 +3,8 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } fro
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import type { ComicDetails, DownloadOption } from '@/domain/models';
+import type { ComicDetails, DownloadOption, SourceSeries } from '@/domain/models';
+import { sourceSeriesCandidateFromDetails } from '@/domain/sourceSeries';
 import { getComicsSource } from '@/services/getComics/GetComicsSource';
 import { downloadService } from '@/services/downloads/AndroidDownloadService';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
@@ -25,14 +26,33 @@ export default function ComicDetailsScreen() {
   const wifiOnly = useAppStore((state) => state.wifiOnly);
   const refreshLibrary = useAppStore((state) => state.refreshLibrary);
   const [details, setDetails] = useState<ComicDetails>();
+  const [sourceSeries, setSourceSeries] = useState<SourceSeries>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();
 
   useEffect(() => {
     let active = true;
-    void getComicsSource.getDetails(params.url).then((value) => active && setDetails(value)).catch((caught) => active && setError(caught instanceof Error ? caught.message : 'Could not load comic.'));
+    void getComicsSource.getDetails(params.url).then(async (value) => {
+      if (!active) return;
+      setDetails(value);
+      const candidate = sourceSeriesCandidateFromDetails(value);
+      if (candidate) {
+        const saved = await libraryRepository.saveSourceSeries(candidate);
+        if (active) setSourceSeries(saved);
+      }
+    }).catch((caught) => active && setError(caught instanceof Error ? caught.message : 'Could not load comic.'));
     return () => { active = false; };
   }, [params.url]);
+
+  const toggleSeriesBookmark = async () => {
+    if (!sourceSeries) {
+      Alert.alert('Series unavailable', 'This issue does not expose a reliable publication-run identifier.');
+      return;
+    }
+    const updated = await libraryRepository.setSourceSeriesBookmarked(sourceSeries.id, !sourceSeries.bookmarkedAt);
+    setSourceSeries(updated);
+    refreshLibrary();
+  };
 
   const chooseOption = async (option: DownloadOption) => {
     if (!details) return;
@@ -66,7 +86,7 @@ export default function ComicDetailsScreen() {
       if (item) {
         refreshLibrary();
         Alert.alert('Added to your library', 'Yomu has a grouping suggestion ready for review.', [
-          { text: 'View library', onPress: () => router.replace('/library') },
+          { text: 'View library', onPress: () => router.replace('/') },
           { text: 'Stay here' },
         ]);
       }
@@ -80,7 +100,7 @@ export default function ComicDetailsScreen() {
 
   return (
     <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
-      <View style={styles.nav}><HeaderButton icon="arrow-back" onPress={() => router.back()} /><YomuText variant="label" muted>COMIC DETAILS</YomuText><HeaderButton icon="bookmark-outline" onPress={() => Alert.alert('Saved locally', 'Download or import the comic to keep it in Yomu.')} /></View>
+      <View style={styles.nav}><HeaderButton icon="arrow-back" onPress={() => router.back()} /><YomuText variant="label" muted>COMIC DETAILS</YomuText><HeaderButton icon={sourceSeries?.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} onPress={() => void toggleSeriesBookmark()} /></View>
       <View style={styles.hero}>
         <View style={[styles.cover, { shadowColor: colors.shadow }]}><Cover uri={details.coverUrl} width={174} radius={6} /></View>
         <View style={styles.heroCopy}>
@@ -92,6 +112,7 @@ export default function ComicDetailsScreen() {
           </View>
         </View>
       </View>
+      {sourceSeries ? <Pressable onPress={() => router.push({ pathname: '/source-series/[id]', params: { id: sourceSeries.id } })} style={[styles.runCard, { backgroundColor: colors.mossSoft }]}><View style={styles.runIcon}><Ionicons name="albums-outline" size={20} color={colors.moss} /></View><View style={{ flex: 1, gap: 2 }}><YomuText variant="label">More in {sourceSeries.name}</YomuText><YomuText variant="caption" muted>{sourceSeries.issueCount} known {sourceSeries.issueCount === 1 ? 'issue' : 'issues'}{sourceSeries.startYear ? ` · Run started ${sourceSeries.startYear}` : ''}</YomuText></View><Ionicons name="chevron-forward" size={18} color={colors.moss} /></Pressable> : null}
       {details.description ? <View style={[styles.description, { borderColor: colors.line }]}><YomuText variant="caption" style={{ color: colors.persimmon, letterSpacing: 1.5 }}>ABOUT THIS ISSUE</YomuText><YomuText muted>{details.description}</YomuText></View> : null}
       <View style={styles.downloads}>
         <YomuText variant="title" style={{ fontSize: 21 }}>Choose a copy</YomuText>
@@ -131,8 +152,9 @@ const styles = StyleSheet.create({
   hostIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   optionCopy: { flex: 1, gap: 2 },
   importCard: { padding: 16, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  runCard: { padding: 15, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  runIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   importCopy: { flex: 1, gap: 4 },
   sourceNote: { textAlign: 'center', paddingHorizontal: 12 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 30, gap: 14 },
 });
-

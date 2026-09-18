@@ -1,5 +1,6 @@
 import { parse } from 'node-html-parser';
 import type { ComicDetails, ComicSummary, DownloadOption, Publisher } from '@/domain/models';
+import { sourceSeriesKeyFromUrl } from '../../domain/sourceSeries';
 
 const BASE_URL = 'https://getcomics.org';
 
@@ -83,6 +84,10 @@ export function parseDetails(html: string, sourceUrl: string): ComicDetails {
   const sizeMatch = fullText.match(/Size\s*:\s*([^|\n]+?)(?=DOWNLOAD|Language|Image Format|$)/i);
   const languageMatch = fullText.match(/Language\s*:\s*([^|]+)/i);
   const formatMatch = fullText.match(/Image Format\s*:\s*([^|]+)/i);
+  const readOnlineUrl = article.querySelectorAll('a').map((anchor) => ({
+    label: clean(anchor.textContent),
+    url: absoluteUrl(anchor.getAttribute('href')),
+  })).find((anchor) => /read online/i.test(anchor.label) || /readcomicsonline\./i.test(anchor.url ?? ''))?.url;
 
   const options: DownloadOption[] = [];
   const seen = new Set<string>();
@@ -114,6 +119,8 @@ export function parseDetails(html: string, sourceUrl: string): ComicDetails {
     publisher: publisherFor(sourceUrl, article.textContent),
     language: clean(languageMatch?.[1]),
     imageFormat: clean(formatMatch?.[1]),
+    readOnlineUrl,
+    sourceSeriesKey: sourceSeriesKeyFromUrl(readOnlineUrl),
     downloadOptions: options,
   };
 }
