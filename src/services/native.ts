@@ -16,7 +16,9 @@ export type YomuNativeModule = {
   inspectArchive(archiveUri: string): Promise<{ pageCount: number; format: 'cbz' | 'cbr'; valid: boolean }>;
   prepareArchive(archiveUri: string, itemId: string): Promise<string[]>;
   clearArchiveCache(itemId: string): Promise<void>;
+  inspectRemoteCbz(sourceUrl: string, sessionId: string, wifiOnly: boolean): Promise<{ pageCount: number; format: 'cbz'; rangeSupported: true }>;
+  prepareRemotePage(sourceUrl: string, sessionId: string, pageIndex: number, wifiOnly: boolean): Promise<string>;
+  clearRemoteCache(sessionId: string): Promise<void>;
 };
 
 export const YomuNative = requireOptionalNativeModule<YomuNativeModule>('YomuNative');
-

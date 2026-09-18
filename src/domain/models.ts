@@ -137,6 +137,20 @@ export type DownloadJob = {
   updatedAt: string;
 };
 
+export type StreamingSession = {
+  id: string;
+  comicId: string;
+  title: string;
+  sourceUrl: string;
+  coverUrl?: string;
+  downloadJobId?: string;
+  wifiOnly: boolean;
+  pageCount: number;
+  currentPage: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type PageResult<T> = {
   items: T[];
   page: number;

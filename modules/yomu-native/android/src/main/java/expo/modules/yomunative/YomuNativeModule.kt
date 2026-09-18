@@ -2,21 +2,55 @@ package expo.modules.yomunative
 
 import android.app.DownloadManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Environment
 import com.github.junrar.Archive
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.Charset
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.CRC32
+import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
 import java.util.zip.ZipInputStream
 
 class YomuNativeModule : Module() {
   private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "avif")
   private val maxEntries = 4000
   private val maxExtractedBytes = 2L * 1024L * 1024L * 1024L
+  private val maxCentralDirectoryBytes = 32L * 1024L * 1024L
+  private val maxRemotePageBytes = 128L * 1024L * 1024L
+  private val remoteIndexes = ConcurrentHashMap<String, RemoteZipIndex>()
+
+  internal data class RemoteZipEntry(
+    val name: String,
+    val compressionMethod: Int,
+    val crc32: Long,
+    val compressedSize: Long,
+    val uncompressedSize: Long,
+    val localHeaderOffset: Long,
+  )
+
+  internal data class RemoteZipIndex(
+    val sourceUrl: String,
+    val resolvedUrl: String,
+    val totalSize: Long,
+    val entries: List<RemoteZipEntry>,
+    val wifiOnly: Boolean = false,
+  )
+
+  private data class RangeResponse(val resolvedUrl: String, val totalSize: Long, val bytes: ByteArray)
 
   override fun definition() = ModuleDefinition {
     Name("YomuNative")
@@ -100,6 +134,26 @@ class YomuNativeModule : Module() {
 
     AsyncFunction("clearArchiveCache") { itemId: String ->
       File(requireContext().cacheDir, "yomu-pages/${safeFileName(itemId)}").deleteRecursively()
+    }
+
+    AsyncFunction("inspectRemoteCbz") { sourceUrl: String, sessionId: String, wifiOnly: Boolean ->
+      val index = inspectRemoteCbz(sourceUrl, wifiOnly)
+      remoteIndexes[sessionId] = index
+      remotePageDirectory(sessionId).mkdirs()
+      mapOf("pageCount" to index.entries.size, "format" to "cbz", "rangeSupported" to true)
+    }
+
+    AsyncFunction("prepareRemotePage") { sourceUrl: String, sessionId: String, pageIndex: Int, wifiOnly: Boolean ->
+      val index = remoteIndexes[sessionId]?.takeIf { it.sourceUrl == sourceUrl && it.wifiOnly == wifiOnly }
+        ?: inspectRemoteCbz(sourceUrl, wifiOnly).also {
+        remoteIndexes[sessionId] = it
+      }
+      prepareRemotePage(index, sessionId, pageIndex)
+    }
+
+    AsyncFunction("clearRemoteCache") { sessionId: String ->
+      remoteIndexes.remove(sessionId)
+      File(requireContext().cacheDir, "yomu-streams/${safeFileName(sessionId)}").deleteRecursively()
     }
   }
 
@@ -199,6 +253,276 @@ class YomuNativeModule : Module() {
       }
     }
     return pages
+  }
+
+  private fun remotePageDirectory(sessionId: String): File =
+    File(requireContext().cacheDir, "yomu-streams/${safeFileName(sessionId)}/pages")
+
+  internal fun inspectRemoteCbz(sourceUrl: String, wifiOnly: Boolean = false): RemoteZipIndex {
+    val probe = fetchRange(sourceUrl, 0, 0, wifiOnly)
+    val totalSize = probe.totalSize
+    if (totalSize < 22L) throw IllegalArgumentException("The remote file is not a readable CBZ archive")
+
+    val tailLength = minOf(totalSize, 65_557L)
+    val tailStart = totalSize - tailLength
+    val tail = fetchRange(probe.resolvedUrl, tailStart, totalSize - 1, wifiOnly).bytes
+    var eocdOffset = -1
+    for (offset in tail.size - 22 downTo 0) {
+      if (littleUInt(tail, offset) == 0x06054b50L) {
+        val commentLength = littleUShort(tail, offset + 20)
+        if (offset + 22 + commentLength <= tail.size) {
+          eocdOffset = offset
+          break
+        }
+      }
+    }
+    if (eocdOffset < 0) throw IllegalArgumentException("The remote file is not a standard CBZ archive")
+
+    val diskNumber = littleUShort(tail, eocdOffset + 4)
+    val directoryDisk = littleUShort(tail, eocdOffset + 6)
+    val entriesOnDisk = littleUShort(tail, eocdOffset + 8)
+    val entryCount = littleUShort(tail, eocdOffset + 10)
+    val directorySize = littleUInt(tail, eocdOffset + 12)
+    val directoryOffset = littleUInt(tail, eocdOffset + 16)
+    if (diskNumber != 0 || directoryDisk != 0 || entriesOnDisk != entryCount) {
+      throw IllegalArgumentException("Multipart CBZ archives cannot be streamed")
+    }
+    if (entryCount == 0 || entryCount == 0xffff || directorySize == 0xffffffffL || directoryOffset == 0xffffffffL) {
+      throw IllegalArgumentException("ZIP64 or empty CBZ archives must finish downloading before reading")
+    }
+    if (entryCount > maxEntries || directorySize > maxCentralDirectoryBytes) {
+      throw IllegalArgumentException("The CBZ directory is too large to stream safely")
+    }
+    if (directoryOffset < 0 || directorySize <= 0 || directoryOffset + directorySize > totalSize) {
+      throw IllegalArgumentException("The remote CBZ directory is corrupt")
+    }
+
+    val central = fetchRange(probe.resolvedUrl, directoryOffset, directoryOffset + directorySize - 1, wifiOnly).bytes
+    val entries = parseCentralDirectory(central, entryCount, totalSize)
+    if (entries.isEmpty()) throw IllegalArgumentException("No readable image pages were found in this CBZ")
+    return RemoteZipIndex(sourceUrl, probe.resolvedUrl, totalSize, entries.sortedWith { a, b -> naturalCompare(a.name, b.name) }, wifiOnly)
+  }
+
+  internal fun parseCentralDirectory(bytes: ByteArray, expectedEntries: Int, archiveSize: Long): List<RemoteZipEntry> {
+    val pages = mutableListOf<RemoteZipEntry>()
+    var offset = 0
+    var entriesRead = 0
+    var totalUncompressed = 0L
+    while (entriesRead < expectedEntries) {
+      if (offset + 46 > bytes.size || littleUInt(bytes, offset) != 0x02014b50L) {
+        throw IllegalArgumentException("The remote CBZ directory is corrupt")
+      }
+      val flags = littleUShort(bytes, offset + 8)
+      val method = littleUShort(bytes, offset + 10)
+      val crc = littleUInt(bytes, offset + 16)
+      val compressedSize = littleUInt(bytes, offset + 20)
+      val uncompressedSize = littleUInt(bytes, offset + 24)
+      val nameLength = littleUShort(bytes, offset + 28)
+      val extraLength = littleUShort(bytes, offset + 30)
+      val commentLength = littleUShort(bytes, offset + 32)
+      val diskStart = littleUShort(bytes, offset + 34)
+      val localOffset = littleUInt(bytes, offset + 42)
+      val next = offset + 46L + nameLength + extraLength + commentLength
+      if (next > bytes.size) throw IllegalArgumentException("The remote CBZ directory is truncated")
+      if ((flags and 0x1) != 0) throw IllegalArgumentException("Encrypted CBZ archives cannot be streamed")
+      if (diskStart != 0) throw IllegalArgumentException("Multipart CBZ archives cannot be streamed")
+      if (compressedSize == 0xffffffffL || uncompressedSize == 0xffffffffL || localOffset == 0xffffffffL) {
+        throw IllegalArgumentException("ZIP64 CBZ archives must finish downloading before reading")
+      }
+      val charset = if ((flags and 0x800) != 0) Charsets.UTF_8 else Charset.forName("CP437")
+      val name = String(bytes, offset + 46, nameLength, charset).replace('\\', '/')
+      validateArchivePath(name)
+      if (!name.endsWith('/') && isImage(name)) {
+        if (method != 0 && method != 8) throw IllegalArgumentException("This CBZ uses an unsupported compression method")
+        if (compressedSize > maxRemotePageBytes || uncompressedSize > maxRemotePageBytes) {
+          throw IllegalArgumentException("A page is too large to stream safely")
+        }
+        if (localOffset + 30 > archiveSize) throw IllegalArgumentException("The remote CBZ contains an invalid page offset")
+        totalUncompressed += uncompressedSize
+        if (totalUncompressed > maxExtractedBytes) throw IllegalArgumentException("The CBZ is too large to extract safely")
+        pages.add(RemoteZipEntry(name, method, crc, compressedSize, uncompressedSize, localOffset))
+      }
+      offset = next.toInt()
+      entriesRead++
+    }
+    if (pages.size > maxEntries) throw IllegalArgumentException("Archive contains too many pages")
+    return pages
+  }
+
+  private fun prepareRemotePage(index: RemoteZipIndex, sessionId: String, pageIndex: Int): String {
+    if (pageIndex !in index.entries.indices) throw IndexOutOfBoundsException("Page ${pageIndex + 1} is outside this comic")
+    val entry = index.entries[pageIndex]
+    val extension = entry.name.substringAfterLast('.', "jpg").lowercase(Locale.US)
+    val directory = remotePageDirectory(sessionId).also { it.mkdirs() }
+    val output = File(directory, "%05d.%s".format(Locale.US, pageIndex, extension))
+    if (output.isFile && output.length() == entry.uncompressedSize) return Uri.fromFile(output).toString()
+
+    val temp = File(directory, output.name + ".part")
+    if (temp.exists()) temp.delete()
+    try {
+      FileOutputStream(temp).use { destination -> writeRemotePage(index, pageIndex, destination) }
+    } catch (error: Throwable) {
+      temp.delete()
+      throw error
+    }
+    if (output.exists()) output.delete()
+    if (!temp.renameTo(output)) {
+      temp.delete()
+      throw IllegalStateException("Could not save the streamed page")
+    }
+    return Uri.fromFile(output).toString()
+  }
+
+  internal fun writeRemotePage(index: RemoteZipIndex, pageIndex: Int, destination: OutputStream): Long {
+    if (pageIndex !in index.entries.indices) throw IndexOutOfBoundsException("Page ${pageIndex + 1} is outside this comic")
+    val entry = index.entries[pageIndex]
+    val localHeader = fetchRange(index.resolvedUrl, entry.localHeaderOffset, entry.localHeaderOffset + 29, index.wifiOnly).bytes
+    if (littleUInt(localHeader, 0) != 0x04034b50L) throw IllegalArgumentException("The remote CBZ page header is corrupt")
+    val nameLength = littleUShort(localHeader, 26)
+    val extraLength = littleUShort(localHeader, 28)
+    val dataStart = entry.localHeaderOffset + 30L + nameLength + extraLength
+    if (dataStart < 0 || dataStart + entry.compressedSize > index.totalSize) {
+      throw IllegalArgumentException("The remote CBZ page range is invalid")
+    }
+    val compressed = if (entry.compressedSize == 0L) ByteArray(0) else {
+      fetchRange(index.resolvedUrl, dataStart, dataStart + entry.compressedSize - 1, index.wifiOnly).bytes
+    }
+    val crc = CRC32()
+    val input: InputStream = if (entry.compressionMethod == 0) {
+      ByteArrayInputStream(compressed)
+    } else {
+      InflaterInputStream(ByteArrayInputStream(compressed), Inflater(true), 64 * 1024)
+    }
+    val written = input.use { copyPage(it, destination, crc) }
+    if (written != entry.uncompressedSize || crc.value != entry.crc32) {
+      throw IllegalArgumentException("The streamed page failed archive validation")
+    }
+    return written
+  }
+
+  private fun copyPage(input: InputStream, output: OutputStream, crc: CRC32): Long {
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+      val count = input.read(buffer)
+      if (count < 0) break
+      if (count == 0) continue
+      total += count
+      if (total > maxRemotePageBytes) throw IllegalArgumentException("A page is too large to stream safely")
+      crc.update(buffer, 0, count)
+      output.write(buffer, 0, count)
+    }
+    return total
+  }
+
+  private fun fetchRange(rawUrl: String, start: Long, end: Long, wifiOnly: Boolean): RangeResponse {
+    if (start < 0 || end < start || end - start + 1 > maxOf(maxRemotePageBytes, maxCentralDirectoryBytes, 65_557L)) {
+      throw IllegalArgumentException("Invalid remote byte range")
+    }
+    var currentUrl = URL(rawUrl)
+    repeat(6) { redirectCount ->
+      if (wifiOnly) requireWifiConnection()
+      if (currentUrl.protocol != "https" && currentUrl.protocol != "http") {
+        throw IllegalArgumentException("The download redirect uses an unsupported protocol")
+      }
+      val connection = (currentUrl.openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
+        connectTimeout = 15_000
+        readTimeout = 30_000
+        requestMethod = "GET"
+        setRequestProperty("Range", "bytes=$start-$end")
+        setRequestProperty("Accept-Encoding", "identity")
+        setRequestProperty("User-Agent", "Yomu/0.1 (Android comic reader)")
+      }
+      try {
+        val status = connection.responseCode
+        if (status in 300..399) {
+          if (redirectCount == 5) throw IllegalArgumentException("The download link redirected too many times")
+          val location = connection.getHeaderField("Location") ?: throw IllegalArgumentException("The download redirect is missing its destination")
+          currentUrl = URL(currentUrl, location)
+          return@repeat
+        }
+        if (status != HttpURLConnection.HTTP_PARTIAL) {
+          throw IllegalArgumentException("This download host does not support reading before the file finishes")
+        }
+        val contentRange = connection.getHeaderField("Content-Range") ?: throw IllegalArgumentException("The download host returned an invalid byte range")
+        val match = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+)", RegexOption.IGNORE_CASE).matchEntire(contentRange.trim())
+          ?: throw IllegalArgumentException("The download host did not report the archive size")
+        val responseStart = match.groupValues[1].toLongOrNull()
+        val responseEnd = match.groupValues[2].toLongOrNull()
+        val totalSize = match.groupValues[3].toLongOrNull() ?: throw IllegalArgumentException("The archive size is invalid")
+        if (responseStart != start || responseEnd != end || totalSize <= end) {
+          throw IllegalArgumentException("The download host returned the wrong byte range")
+        }
+        val expected = end - start + 1
+        val bytes = connection.inputStream.use { readExactRange(it, expected) }
+        return RangeResponse(currentUrl.toString(), totalSize, bytes)
+      } finally {
+        connection.disconnect()
+      }
+    }
+    throw IllegalArgumentException("The download link could not be resolved")
+  }
+
+  private fun requireWifiConnection() {
+    val manager = requireContext().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val network = manager.activeNetwork
+      ?: throw IllegalStateException("Wi-Fi-only is enabled. Connect to Wi-Fi to read this comic.")
+    val capabilities = manager.getNetworkCapabilities(network)
+      ?: throw IllegalStateException("Wi-Fi-only is enabled. Connect to Wi-Fi to read this comic.")
+    if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+      !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+      throw IllegalStateException("Wi-Fi-only is enabled. Connect to Wi-Fi to read this comic.")
+    }
+  }
+
+  private fun readExactRange(input: InputStream, expected: Long): ByteArray {
+    if (expected > Int.MAX_VALUE) throw IllegalArgumentException("Remote range is too large")
+    val result = ByteArray(expected.toInt())
+    var offset = 0
+    while (offset < result.size) {
+      val count = input.read(result, offset, result.size - offset)
+      if (count < 0) break
+      if (count == 0) continue
+      offset += count
+    }
+    if (offset != result.size) throw IllegalArgumentException("The download host returned an incomplete byte range")
+    return result
+  }
+
+  private fun littleUShort(bytes: ByteArray, offset: Int): Int {
+    if (offset < 0 || offset + 2 > bytes.size) throw IllegalArgumentException("The CBZ directory is truncated")
+    return (bytes[offset].toInt() and 0xff) or ((bytes[offset + 1].toInt() and 0xff) shl 8)
+  }
+
+  private fun littleUInt(bytes: ByteArray, offset: Int): Long {
+    if (offset < 0 || offset + 4 > bytes.size) throw IllegalArgumentException("The CBZ directory is truncated")
+    return (bytes[offset].toLong() and 0xff) or
+      ((bytes[offset + 1].toLong() and 0xff) shl 8) or
+      ((bytes[offset + 2].toLong() and 0xff) shl 16) or
+      ((bytes[offset + 3].toLong() and 0xff) shl 24)
+  }
+
+  private fun validateArchivePath(name: String) {
+    if (name.startsWith('/') || Regex("^[A-Za-z]:").containsMatchIn(name) || name.split('/').any { it == ".." }) {
+      throw IllegalArgumentException("Archive contains an unsafe path")
+    }
+  }
+
+  private fun naturalCompare(left: String, right: String): Int {
+    val chunks = Regex("(\\d+|\\D+)")
+    val a = chunks.findAll(left.lowercase(Locale.US)).map { it.value }.toList()
+    val b = chunks.findAll(right.lowercase(Locale.US)).map { it.value }.toList()
+    for (index in 0 until minOf(a.size, b.size)) {
+      val ai = a[index]
+      val bi = b[index]
+      val result = if (ai.all(Char::isDigit) && bi.all(Char::isDigit)) {
+        ai.trimStart('0').length.compareTo(bi.trimStart('0').length).takeIf { it != 0 }
+          ?: ai.toBigIntegerOrNull()?.compareTo(bi.toBigIntegerOrNull() ?: java.math.BigInteger.ZERO) ?: ai.compareTo(bi)
+      } else ai.compareTo(bi)
+      if (result != 0) return result
+    }
+    return a.size.compareTo(b.size)
   }
 
   private fun naturalSort(files: List<File>): List<File> {

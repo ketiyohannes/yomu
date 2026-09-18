@@ -7,6 +7,7 @@ Yomu is a private, Android-first comic library for browsing GetComics, downloadi
 - Live GetComics browsing, publisher filters, paginated search, comic details, and download-link classification.
 - Publication-run grouping in search using source-backed run identifiers, with bookmarked runs and automatic assignment of their downloaded issues.
 - Android DownloadManager integration for background transfers, notifications, cancellation, retry, and launch-time reconciliation.
+- Read-while-downloading for direct CBZ links: Yomu fetches the ZIP directory and requested image pages with HTTP byte ranges while the complete archive downloads in the background.
 - CBZ/ZIP and CBR/RAR inspection and extraction in a local Android module, with path traversal, page-count, and extraction-size guards.
 - Device-only SQLite library with versioned migration, reading progress, download jobs, series, grouping suggestions, and ordered reading lists.
 - Confirmation-based series grouping, batch assignment, persistent corrections, editable series covers, and safe ungrouping/deletion.
@@ -63,5 +64,7 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 The app routes live in `app/`. Typed source, download, archive, and library contracts live in `src/services/contracts.ts`. GetComics parsing is isolated in `src/services/getComics`, SQLite persistence in `src/data`, and the Android bridge in `modules/yomu-native`.
 
 GetComics is an HTML source rather than a stable API. Parser fixtures protect the known markup, and the app reports source failures separately from empty searches. Direct GetComics redirects use Android DownloadManager; hosts that require an interactive flow open in the browser and can be imported afterward.
+
+Read now works for standard CBZ/ZIP files on direct hosts that support HTTP byte ranges. It fetches the current page and a small look-ahead cache, verifies each page against the archive CRC, and transfers reading progress to the finished local copy. CBR/RAR, ZIP64, encrypted, multipart, or non-range downloads continue through the normal full-download path. The Wi-Fi-only preference applies to both page fetching and the background archive download.
 
 Yomu does not infer that a run is complete. Publication year can inform a suggestion but never assigns a comic without confirmation. User-confirmed grouping remains authoritative.

@@ -21,7 +21,7 @@ export async function getStorageUsage() {
   }));
   return {
     archiveBytes: archiveSizes.reduce((sum, size) => sum + size, 0),
-    cacheBytes: await directorySize(`${FileSystem.cacheDirectory}yomu-pages`),
+    cacheBytes: await directorySize(`${FileSystem.cacheDirectory}yomu-pages`) + await directorySize(`${FileSystem.cacheDirectory}yomu-streams`),
   };
 }
 

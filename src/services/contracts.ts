@@ -11,6 +11,7 @@ import type {
   SourceSeries,
   SourceSeriesCandidate,
   SourceSeriesIssue,
+  StreamingSession,
 } from '@/domain/models';
 
 export interface ComicSource {
@@ -42,6 +43,12 @@ export interface ArchiveService {
   clear(itemId: string): Promise<void>;
 }
 
+export interface RemoteArchiveService {
+  inspect(sourceUrl: string, sessionId: string, wifiOnly: boolean): Promise<{ pageCount: number; format: 'cbz'; rangeSupported: true }>;
+  preparePage(sourceUrl: string, sessionId: string, pageIndex: number, wifiOnly: boolean): Promise<string>;
+  clear(sessionId: string): Promise<void>;
+}
+
 export interface LibraryRepository {
   listItems(): Promise<LibraryItem[]>;
   getItem(id: string): Promise<LibraryItem | null>;
@@ -69,4 +76,9 @@ export interface LibraryRepository {
   listBookmarkedSourceSeries(): Promise<SourceSeries[]>;
   getSourceSeries(id: string): Promise<{ series: SourceSeries; issues: SourceSeriesIssue[] } | null>;
   setSourceSeriesBookmarked(id: string, bookmarked: boolean): Promise<SourceSeries>;
+  saveStreamingSession(session: StreamingSession): Promise<void>;
+  getStreamingSession(id: string): Promise<StreamingSession | null>;
+  getStreamingSessionForComic(comicId: string): Promise<StreamingSession | null>;
+  listStreamingSessions(): Promise<StreamingSession[]>;
+  updateStreamingProgress(id: string, currentPage: number): Promise<void>;
 }

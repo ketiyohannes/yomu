@@ -5,8 +5,10 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import type { ComicDetails, DownloadOption, SourceSeries } from '@/domain/models';
 import { sourceSeriesCandidateFromDetails } from '@/domain/sourceSeries';
+import { makeId } from '@/data/id';
 import { getComicsSource } from '@/services/getComics/GetComicsSource';
 import { downloadService } from '@/services/downloads/AndroidDownloadService';
+import { remoteCbzService } from '@/services/archives/RemoteCbzService';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { pickAndImportComic } from '@/services/library/importComic';
 import { useAppStore } from '@/state/appStore';
@@ -79,6 +81,57 @@ export default function ComicDetailsScreen() {
     }
   };
 
+  const readNow = async (option: DownloadOption) => {
+    if (!details) return;
+    const sessionId = makeId('stream');
+    let downloadStarted = false;
+    setBusy(`read-${option.id}`);
+    try {
+      const inspection = await remoteCbzService.inspect(option.url, sessionId, wifiOnly);
+      const job = await downloadService.enqueue({
+        comicId: details.id,
+        title: details.title,
+        sourceUrl: option.url,
+        fileName: `${details.title}.cbz`,
+        coverUrl: details.coverUrl,
+        wifiOnly,
+      });
+      downloadStarted = true;
+      await libraryRepository.saveDownload(job);
+      const now = new Date().toISOString();
+      await libraryRepository.saveStreamingSession({
+        id: sessionId,
+        comicId: details.id,
+        title: details.title,
+        sourceUrl: option.url,
+        coverUrl: details.coverUrl,
+        downloadJobId: job.id,
+        wifiOnly,
+        pageCount: inspection.pageCount,
+        currentPage: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+      router.push({ pathname: '/reader/[id]', params: { id: sessionId, stream: '1' } });
+    } catch (caught) {
+      await remoteCbzService.clear(sessionId).catch(() => undefined);
+      const message = caught instanceof Error ? caught.message : 'This copy cannot be opened before it finishes downloading.';
+      if (downloadStarted) {
+        Alert.alert('Read now unavailable', `${message}\n\nThe full download is still continuing.`, [
+          { text: 'View downloads', onPress: () => router.replace('/downloads') },
+          { text: 'Stay here', style: 'cancel' },
+        ]);
+      } else {
+        Alert.alert('Read now unavailable', message, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Download instead', onPress: () => void chooseOption(option) },
+        ]);
+      }
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
   const importFile = async () => {
     if (!details) return;
     try {
@@ -116,17 +169,13 @@ export default function ComicDetailsScreen() {
       {details.description ? <View style={[styles.description, { borderColor: colors.line }]}><YomuText variant="caption" style={{ color: colors.persimmon, letterSpacing: 1.5 }}>ABOUT THIS ISSUE</YomuText><YomuText muted>{details.description}</YomuText></View> : null}
       <View style={styles.downloads}>
         <YomuText variant="title" style={{ fontSize: 21 }}>Choose a copy</YomuText>
-        {details.downloadOptions.length ? details.downloadOptions.map((option) => (
-          <Pressable
-            key={option.id}
-            onPress={() => void chooseOption(option)}
-            disabled={Boolean(busy)}
-            style={({ pressed }) => [styles.option, { backgroundColor: colors.elevated, borderColor: colors.line, opacity: pressed ? 0.7 : 1 }]}
-          >
-            <View style={[styles.hostIcon, { backgroundColor: option.kind === 'direct' ? colors.mossSoft : colors.surface }]}><Ionicons name={option.kind === 'direct' ? 'arrow-down' : 'open-outline'} size={19} color={colors.moss} /></View>
-            <View style={styles.optionCopy}><YomuText variant="label">{option.label}</YomuText><YomuText variant="caption" muted>{option.host}{option.sizeLabel ? ` · ${option.sizeLabel}` : ''}{option.kind === 'external' ? ' · Opens in browser' : ''}</YomuText></View>
-            {busy === option.id ? <ActivityIndicator color={colors.moss} /> : <Ionicons name="chevron-forward" size={18} color={colors.faintInk} />}
-          </Pressable>
+        {details.downloadOptions.length ? details.downloadOptions.map((option) => option.kind === 'direct' ? (
+          <View key={option.id} style={[styles.option, { backgroundColor: colors.elevated, borderColor: colors.line }]}>
+            <View style={[styles.hostIcon, { backgroundColor: colors.mossSoft }]}><Ionicons name="book-outline" size={19} color={colors.moss} /></View>
+            <View style={styles.optionCopy}><YomuText variant="label">{option.label}</YomuText><YomuText variant="caption" muted>{option.host}{option.sizeLabel ? ` · ${option.sizeLabel}` : ''}</YomuText><View style={styles.optionActions}><Pressable disabled={Boolean(busy)} onPress={() => void readNow(option)} style={[styles.readNow, { backgroundColor: colors.ink }]}>{busy === `read-${option.id}` ? <ActivityIndicator size="small" color={colors.background} /> : <><Ionicons name="play" size={14} color={colors.background} /><YomuText variant="caption" style={{ color: colors.background }}>Read now</YomuText></>}</Pressable><Pressable accessibilityLabel="Download for offline reading" disabled={Boolean(busy)} onPress={() => void chooseOption(option)} style={[styles.downloadOnly, { borderColor: colors.line }]}>{busy === option.id ? <ActivityIndicator size="small" color={colors.moss} /> : <Ionicons name="arrow-down" size={17} color={colors.moss} />}</Pressable></View></View>
+          </View>
+        ) : (
+          <Pressable key={option.id} onPress={() => void chooseOption(option)} disabled={Boolean(busy)} style={({ pressed }) => [styles.option, { backgroundColor: colors.elevated, borderColor: colors.line, opacity: pressed ? 0.7 : 1 }]}><View style={[styles.hostIcon, { backgroundColor: colors.surface }]}><Ionicons name="open-outline" size={19} color={colors.moss} /></View><View style={styles.optionCopy}><YomuText variant="label">{option.label}</YomuText><YomuText variant="caption" muted>{option.host}{option.sizeLabel ? ` · ${option.sizeLabel}` : ''} · Opens in browser</YomuText></View><Ionicons name="chevron-forward" size={18} color={colors.faintInk} /></Pressable>
         )) : <YomuText muted>No usable links were found on this page. You can download the file in your browser and import it below.</YomuText>}
       </View>
       <View style={[styles.importCard, { backgroundColor: colors.mossSoft }]}>
@@ -151,6 +200,9 @@ const styles = StyleSheet.create({
   option: { minHeight: 72, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
   hostIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   optionCopy: { flex: 1, gap: 2 },
+  optionActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 9 },
+  readNow: { minHeight: 38, borderRadius: 99, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  downloadOnly: { width: 40, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   importCard: { padding: 16, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 8 },
   runCard: { padding: 15, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 12 },
   runIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },

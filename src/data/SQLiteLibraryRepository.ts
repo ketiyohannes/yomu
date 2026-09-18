@@ -8,6 +8,7 @@ import type {
   SourceSeries,
   SourceSeriesCandidate,
   SourceSeriesIssue,
+  StreamingSession,
 } from '@/domain/models';
 import { compareLibraryItems, parseComicIdentity, suggestSeries } from '@/domain/grouping';
 import type { LibraryRepository } from '@/services/contracts';
@@ -130,6 +131,22 @@ function toSourceSeriesIssue(row: Row): SourceSeriesIssue {
     issueNumber: number(row.issue_number),
     editionType: row.edition_type as SourceSeriesIssue['editionType'],
     discoveredAt: String(row.discovered_at),
+  };
+}
+
+function toStreamingSession(row: Row): StreamingSession {
+  return {
+    id: String(row.id),
+    comicId: String(row.comic_id),
+    title: String(row.title),
+    sourceUrl: String(row.source_url),
+    coverUrl: text(row.cover_url),
+    downloadJobId: text(row.download_job_id),
+    wifiOnly: Boolean(row.wifi_only),
+    pageCount: Number(row.page_count),
+    currentPage: Number(row.current_page),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
   };
 }
 
@@ -453,6 +470,45 @@ export class SQLiteLibraryRepository implements LibraryRepository {
       );
     });
     return (await this.getSourceSeries(id))!.series;
+  }
+
+  async saveStreamingSession(session: StreamingSession) {
+    await (await this.db()).runAsync(
+      `INSERT INTO streaming_sessions (
+        id, comic_id, title, source_url, cover_url, download_job_id, wifi_only, page_count, current_page, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        source_url = excluded.source_url, cover_url = COALESCE(excluded.cover_url, streaming_sessions.cover_url),
+        download_job_id = COALESCE(excluded.download_job_id, streaming_sessions.download_job_id), wifi_only = excluded.wifi_only,
+        page_count = excluded.page_count, updated_at = excluded.updated_at`,
+      session.id, session.comicId, session.title, session.sourceUrl, session.coverUrl ?? null,
+      session.downloadJobId ?? null, session.wifiOnly ? 1 : 0, session.pageCount, session.currentPage, session.createdAt, session.updatedAt,
+    );
+  }
+
+  async getStreamingSession(id: string) {
+    const row = await (await this.db()).getFirstAsync<Row>('SELECT * FROM streaming_sessions WHERE id = ?', id);
+    return row ? toStreamingSession(row) : null;
+  }
+
+  async getStreamingSessionForComic(comicId: string) {
+    const row = await (await this.db()).getFirstAsync<Row>(
+      'SELECT * FROM streaming_sessions WHERE comic_id = ? ORDER BY updated_at DESC LIMIT 1', comicId,
+    );
+    return row ? toStreamingSession(row) : null;
+  }
+
+  async listStreamingSessions() {
+    return (await (await this.db()).getAllAsync<Row>(
+      'SELECT * FROM streaming_sessions ORDER BY updated_at DESC',
+    )).map(toStreamingSession);
+  }
+
+  async updateStreamingProgress(id: string, currentPage: number) {
+    await (await this.db()).runAsync(
+      'UPDATE streaming_sessions SET current_page = ?, updated_at = ? WHERE id = ?',
+      currentPage, new Date().toISOString(), id,
+    );
   }
 }
 

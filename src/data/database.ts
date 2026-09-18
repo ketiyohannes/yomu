@@ -119,6 +119,24 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS idx_source_series_bookmarked ON source_series(bookmarked_at);
   CREATE INDEX IF NOT EXISTS idx_source_issue_id ON source_series_issues(source_id);
   `,
+  `
+  CREATE TABLE IF NOT EXISTS streaming_sessions (
+    id TEXT PRIMARY KEY,
+    comic_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    cover_url TEXT,
+    download_job_id TEXT REFERENCES downloads(id) ON DELETE SET NULL,
+    page_count INTEGER NOT NULL,
+    current_page INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_streaming_comic ON streaming_sessions(comic_id, updated_at);
+  `,
+  `
+  ALTER TABLE streaming_sessions ADD COLUMN wifi_only INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
