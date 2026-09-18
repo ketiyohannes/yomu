@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { hasNextPage, parseDetails, parseListing } from '../src/services/getComics/parser';
+import { hasNextPage, parseDetails, parseListing, parsePostIndex } from '../src/services/getComics/parser';
 
 describe('GetComics parsing', () => {
+  it('parses the structured post index and decodes title entities', () => {
+    expect(parsePostIndex([{ link: 'https://getcomics.org/dc/batman-13-2026/', title: { rendered: 'Batman &#35;13 (2026)' }, date: '2026-09-02T00:00:00' }])[0]).toMatchObject({
+      title: 'Batman #13 (2026)',
+      year: 2026,
+      publisher: 'DC',
+      postedAt: '2026-09-02T00:00:00',
+    });
+  });
+
   it('parses listing cards and skips editorial posts', () => {
     const html = `
       <article class="post type-post">

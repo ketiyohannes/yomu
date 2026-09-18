@@ -259,7 +259,7 @@ export class SQLiteLibraryRepository implements LibraryRepository {
     const db = await this.db();
     await db.withTransactionAsync(async () => {
       for (const id of itemIds) {
-        await db.runAsync('UPDATE library_items SET series_id = ?, series_position = NULL WHERE id = ?', seriesId, id);
+        await db.runAsync('UPDATE library_items SET series_id = ?, series_position = NULL, series_assignment_locked = 1 WHERE id = ?', seriesId, id);
         await db.runAsync("UPDATE grouping_suggestions SET state = 'dismissed' WHERE library_item_id = ? AND state = 'pending'", id);
       }
       if (seriesId) await db.runAsync('UPDATE series SET updated_at = ? WHERE id = ?', new Date().toISOString(), seriesId);
@@ -300,7 +300,7 @@ export class SQLiteLibraryRepository implements LibraryRepository {
           targetId, suggestion.suggestedName, suggestion.suggestedStartYear ?? null, now, now,
         );
       }
-      await db.runAsync('UPDATE library_items SET series_id = ?, series_position = NULL WHERE id = ?', targetId, suggestion.libraryItemId);
+      await db.runAsync('UPDATE library_items SET series_id = ?, series_position = NULL, series_assignment_locked = 1 WHERE id = ?', targetId, suggestion.libraryItemId);
       await db.runAsync("UPDATE grouping_suggestions SET state = 'accepted', suggested_series_id = ? WHERE id = ?", targetId, suggestionId);
     });
   }
@@ -421,6 +421,19 @@ export class SQLiteLibraryRepository implements LibraryRepository {
           issue.issueNumber ?? null, issue.editionType, issue.discoveredAt,
         );
       }
+      const grouping = await db.getFirstAsync<Row>(
+        'SELECT local_series_id, bookmarked_at FROM source_series WHERE id = ?', id,
+      );
+      const localSeriesId = text(grouping?.local_series_id);
+      if (localSeriesId && text(grouping?.bookmarked_at)) {
+        await db.runAsync(
+          `UPDATE library_items SET series_id = ?
+           WHERE series_id IS NULL AND series_assignment_locked = 0 AND source_id IN (
+             SELECT source_id FROM source_series_issues WHERE source_series_id = ?
+           )`,
+          localSeriesId, id,
+        );
+      }
     });
     return (await this.getSourceSeries(id))!.series;
   }
@@ -462,6 +475,15 @@ export class SQLiteLibraryRepository implements LibraryRepository {
         await db.runAsync(
           'INSERT INTO series(id, name, start_year, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
           localSeriesId, String(current.name), number(current.start_year) ?? null, now, now,
+        );
+      }
+      if (bookmarked && localSeriesId) {
+        await db.runAsync(
+          `UPDATE library_items SET series_id = ?
+           WHERE series_id IS NULL AND series_assignment_locked = 0 AND source_id IN (
+             SELECT source_id FROM source_series_issues WHERE source_series_id = ?
+           )`,
+          localSeriesId, id,
         );
       }
       await db.runAsync(

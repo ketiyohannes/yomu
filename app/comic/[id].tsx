@@ -31,6 +31,7 @@ export default function ComicDetailsScreen() {
   const [sourceSeries, setSourceSeries] = useState<SourceSeries>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();
+  const [discoveringRun, setDiscoveringRun] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -47,6 +48,7 @@ export default function ComicDetailsScreen() {
   }, [params.url]);
 
   const toggleSeriesBookmark = async () => {
+    if (discoveringRun) return;
     if (!sourceSeries) {
       Alert.alert('Series unavailable', 'This issue does not expose a reliable publication-run identifier.');
       return;
@@ -54,6 +56,21 @@ export default function ComicDetailsScreen() {
     const updated = await libraryRepository.setSourceSeriesBookmarked(sourceSeries.id, !sourceSeries.bookmarkedAt);
     setSourceSeries(updated);
     refreshLibrary();
+    if (updated.bookmarkedAt) {
+      setDiscoveringRun(true);
+      try {
+        const discovered = await getComicsSource.discoverSeries(updated.sourceKey, updated.name);
+        if (discovered) {
+          const saved = await libraryRepository.saveSourceSeries(discovered);
+          setSourceSeries(saved);
+          refreshLibrary();
+        }
+      } catch (caught) {
+        Alert.alert('Series refresh failed', caught instanceof Error ? caught.message : 'The bookmark was saved, but matching issues could not be loaded yet.');
+      } finally {
+        setDiscoveringRun(false);
+      }
+    }
   };
 
   const chooseOption = async (option: DownloadOption) => {
@@ -165,7 +182,7 @@ export default function ComicDetailsScreen() {
           </View>
         </View>
       </View>
-      {sourceSeries ? <Pressable onPress={() => router.push({ pathname: '/source-series/[id]', params: { id: sourceSeries.id } })} style={[styles.runCard, { backgroundColor: colors.mossSoft }]}><View style={styles.runIcon}><Ionicons name="albums-outline" size={20} color={colors.moss} /></View><View style={{ flex: 1, gap: 2 }}><YomuText variant="label">More in {sourceSeries.name}</YomuText><YomuText variant="caption" muted>{sourceSeries.issueCount} known {sourceSeries.issueCount === 1 ? 'issue' : 'issues'}{sourceSeries.startYear ? ` · Run started ${sourceSeries.startYear}` : ''}</YomuText></View><Ionicons name="chevron-forward" size={18} color={colors.moss} /></Pressable> : null}
+      {sourceSeries ? <Pressable disabled={discoveringRun} onPress={() => router.push({ pathname: '/source-series/[id]', params: { id: sourceSeries.id } })} style={[styles.runCard, { backgroundColor: colors.mossSoft }]}><View style={styles.runIcon}>{discoveringRun ? <ActivityIndicator size="small" color={colors.moss} /> : <Ionicons name="albums-outline" size={20} color={colors.moss} />}</View><View style={{ flex: 1, gap: 2 }}><YomuText variant="label">{discoveringRun ? `Finding every ${sourceSeries.name} issue…` : `More in ${sourceSeries.name}`}</YomuText><YomuText variant="caption" muted>{sourceSeries.issueCount} known {sourceSeries.issueCount === 1 ? 'issue' : 'issues'}{sourceSeries.startYear ? ` · Run started ${sourceSeries.startYear}` : ''}</YomuText></View>{!discoveringRun ? <Ionicons name="chevron-forward" size={18} color={colors.moss} /> : null}</Pressable> : null}
       {details.description ? <View style={[styles.description, { borderColor: colors.line }]}><YomuText variant="caption" style={{ color: colors.persimmon, letterSpacing: 1.5 }}>ABOUT THIS ISSUE</YomuText><YomuText muted>{details.description}</YomuText></View> : null}
       <View style={styles.downloads}>
         <YomuText variant="title" style={{ fontSize: 21 }}>Choose a copy</YomuText>

@@ -137,6 +137,23 @@ const MIGRATIONS = [
   `
   ALTER TABLE streaming_sessions ADD COLUMN wifi_only INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  ALTER TABLE library_items ADD COLUMN series_assignment_locked INTEGER NOT NULL DEFAULT 0;
+  UPDATE library_items
+  SET series_assignment_locked = 1
+  WHERE id IN (
+    SELECT library_item_id FROM grouping_suggestions WHERE state IN ('accepted', 'dismissed')
+  ) OR (
+    series_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM source_series_issues i
+      JOIN source_series s ON s.id = i.source_series_id
+      WHERE i.source_id = library_items.source_id
+        AND s.bookmarked_at IS NOT NULL
+        AND s.local_series_id IS NOT NULL
+        AND library_items.series_id IS NOT s.local_series_id
+    )
+  );
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;

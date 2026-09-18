@@ -1,5 +1,5 @@
 import { parseComicIdentity } from './grouping';
-import type { ComicDetails, SourceSeriesCandidate, SourceSeriesIssue } from './models';
+import type { ComicDetails, ComicSummary, SourceSeriesCandidate, SourceSeriesIssue } from './models';
 
 const SOURCE_PREFIX = 'readcomicsonline:';
 
@@ -17,12 +17,14 @@ export function sourceSeriesSlug(sourceKey: string) {
   return sourceKey.startsWith(SOURCE_PREFIX) ? sourceKey.slice(SOURCE_PREFIX.length) : sourceKey;
 }
 
-function startYearFromKey(sourceKey: string) {
+export function sourceSeriesStartYear(sourceKey: string) {
   const match = sourceSeriesSlug(sourceKey).match(/(?:^|-)((?:19|20)\d{2})$/);
   return match ? Number(match[1]) : undefined;
 }
 
-export function sourceSeriesCandidateFromDetails(details: ComicDetails): SourceSeriesCandidate | null {
+type SourceIdentifiedComic = ComicSummary & { readOnlineUrl?: string };
+
+export function sourceSeriesCandidateFromSummary(details: SourceIdentifiedComic): SourceSeriesCandidate | null {
   const sourceKey = details.sourceSeriesKey ?? sourceSeriesKeyFromUrl(details.readOnlineUrl);
   if (!sourceKey) return null;
   const identity = parseComicIdentity(details.title);
@@ -46,17 +48,21 @@ export function sourceSeriesCandidateFromDetails(details: ComicDetails): SourceS
     sourceKey,
     name: identity.seriesName,
     publisher: details.publisher,
-    startYear: startYearFromKey(sourceKey),
+    startYear: sourceSeriesStartYear(sourceKey),
     coverUrl: details.coverUrl,
     issues: [issue],
   };
 }
 
-export function groupSourceSeries(details: ComicDetails[]) {
+export function sourceSeriesCandidateFromDetails(details: ComicDetails) {
+  return sourceSeriesCandidateFromSummary(details);
+}
+
+export function groupSourceSeries(details: SourceIdentifiedComic[]) {
   const groups = new Map<string, SourceSeriesCandidate>();
-  const ungrouped: ComicDetails[] = [];
+  const ungrouped: SourceIdentifiedComic[] = [];
   for (const detail of details) {
-    const candidate = sourceSeriesCandidateFromDetails(detail);
+    const candidate = sourceSeriesCandidateFromSummary(detail);
     if (!candidate) {
       ungrouped.push(detail);
       continue;

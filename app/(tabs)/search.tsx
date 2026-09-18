@@ -34,6 +34,7 @@ export default function SearchScreen() {
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [grouping, setGrouping] = useState(false);
+  const [discoveringSeriesId, setDiscoveringSeriesId] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -125,6 +126,21 @@ export default function SearchScreen() {
     const updated = await libraryRepository.setSourceSeriesBookmarked(series.id, !series.bookmarkedAt);
     setGroups((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
     refreshLibrary();
+    if (updated.bookmarkedAt) {
+      setDiscoveringSeriesId(updated.id);
+      try {
+        const discovered = await getComicsSource.discoverSeries(updated.sourceKey, updated.name);
+        if (discovered) {
+          const saved = await libraryRepository.saveSourceSeries(discovered);
+          setGroups((current) => current.map((entry) => entry.id === saved.id ? saved : entry));
+          refreshLibrary();
+        }
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'The bookmark was saved, but matching issues could not be loaded yet.');
+      } finally {
+        setDiscoveringSeriesId(undefined);
+      }
+    }
   };
 
   const results = useMemo<SearchResult[]>(() => {
@@ -173,15 +189,15 @@ export default function SearchScreen() {
     ListEmptyComponent={!grouping ? <EmptyState icon="search-outline" title={error ? 'The shelf is out of reach' : 'Nothing found'} message={error ?? 'Try a broader title or another publisher.'} /> : null}
     ListFooterComponent={hasNext ? <Pressable onPress={() => void load(page + 1, true)} style={[styles.more, { borderColor: colors.line }]}><YomuText variant="label">Load more</YomuText><Ionicons name="arrow-down" size={17} color={colors.ink} /></Pressable> : <View style={{ height: 24 }} />}
     renderItem={({ item }) => item.kind === 'series'
-      ? <SourceSeriesCard series={item.series} width={cardWidth} onOpen={() => openSeries(item.series)} onBookmark={() => void toggleBookmark(item.series)} />
+      ? <SourceSeriesCard series={item.series} width={cardWidth} discovering={discoveringSeriesId === item.series.id} onOpen={() => openSeries(item.series)} onBookmark={() => void toggleBookmark(item.series)} />
       : <ComicCard comic={item.comic} width={cardWidth} onPress={() => openIssue(item.comic)} />}
     refreshControl={<RefreshControl tintColor={colors.moss} refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(1, false); }} />}
   />;
 }
 
-function SourceSeriesCard({ series, width, onOpen, onBookmark }: { series: SourceSeries; width: number; onOpen: () => void; onBookmark: () => void }) {
+function SourceSeriesCard({ series, width, discovering, onOpen, onBookmark }: { series: SourceSeries; width: number; discovering: boolean; onOpen: () => void; onBookmark: () => void }) {
   const { colors } = useYomuTheme();
-  return <View style={{ width }}><Pressable onPress={onOpen} style={({ pressed }) => [styles.seriesCard, { opacity: pressed ? 0.75 : 1 }]}><View style={[styles.coverShadow, { shadowColor: colors.shadow }]}><Cover uri={series.coverUrl} width={width} /></View><View style={styles.seriesTitle}><YomuText variant="label" numberOfLines={2} style={{ flex: 1 }}>{series.name}</YomuText><Pressable accessibilityLabel={series.bookmarkedAt ? 'Remove series bookmark' : 'Bookmark series'} hitSlop={10} onPress={onBookmark}><Ionicons name={series.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} size={20} color={series.bookmarkedAt ? colors.persimmon : colors.moss} /></Pressable></View><YomuText variant="caption" style={{ color: colors.persimmon }}>{series.publisher}{series.startYear ? ` · ${series.startYear}` : ''}</YomuText><YomuText variant="caption" muted>{series.issueCount} known {series.issueCount === 1 ? 'issue' : 'issues'}</YomuText></Pressable></View>;
+  return <View style={{ width }}><Pressable disabled={discovering} onPress={onOpen} style={({ pressed }) => [styles.seriesCard, { opacity: pressed ? 0.75 : 1 }]}><View style={[styles.coverShadow, { shadowColor: colors.shadow }]}><Cover uri={series.coverUrl} width={width} /></View><View style={styles.seriesTitle}><YomuText variant="label" numberOfLines={2} style={{ flex: 1 }}>{series.name}</YomuText><Pressable disabled={discovering} accessibilityLabel={series.bookmarkedAt ? 'Remove series bookmark' : 'Bookmark series'} hitSlop={10} onPress={onBookmark}>{discovering ? <ActivityIndicator size="small" color={colors.moss} /> : <Ionicons name={series.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} size={20} color={series.bookmarkedAt ? colors.persimmon : colors.moss} />}</Pressable></View><YomuText variant="caption" style={{ color: colors.persimmon }}>{series.publisher}{series.startYear ? ` · ${series.startYear}` : ''}</YomuText><YomuText variant="caption" muted>{discovering ? 'Finding exact run matches…' : `${series.issueCount} known ${series.issueCount === 1 ? 'issue' : 'issues'}`}</YomuText></Pressable></View>;
 }
 
 const styles = StyleSheet.create({

@@ -34,6 +34,41 @@ function readCover(node: ReturnType<typeof parse>) {
   return absoluteUrl(image?.getAttribute('data-lazy-src') ?? image?.getAttribute('data-src') ?? image?.getAttribute('src'));
 }
 
+export function parsePostIndex(payload: unknown): ComicSummary[] {
+  if (!Array.isArray(payload)) return [];
+  const seen = new Set<string>();
+  const items: ComicSummary[] = [];
+  for (const value of payload) {
+    if (!value || typeof value !== 'object') continue;
+    const post = value as { link?: unknown; title?: { rendered?: unknown }; date?: unknown; content?: { rendered?: unknown } };
+    const sourceUrl = absoluteUrl(typeof post.link === 'string' ? post.link : undefined);
+    const rendered = typeof post.title?.rendered === 'string' ? post.title.rendered : '';
+    const title = clean(parse(`<span>${rendered}</span>`).textContent);
+    if (!sourceUrl || !title || seen.has(sourceUrl)) continue;
+    seen.add(sourceUrl);
+    const renderedContent = typeof post.content?.rendered === 'string' ? post.content.rendered : '';
+    const content = parse(renderedContent);
+    const readOnlineUrl = content.querySelectorAll('a').map((anchor) => ({
+      label: clean(anchor.textContent),
+      url: absoluteUrl(anchor.getAttribute('href')),
+    })).find((anchor) => /read online/i.test(anchor.label) || /readcomicsonline\./i.test(anchor.url ?? ''))?.url;
+    const yearMatch = title.match(/\((19|20)\d{2}\)/);
+    const excerpt = clean(content.querySelector('p')?.textContent);
+    items.push({
+      id: idFromUrl(sourceUrl),
+      sourceUrl,
+      title,
+      coverUrl: readCover(content),
+      excerpt: excerpt || undefined,
+      year: yearMatch ? Number(yearMatch[0].slice(1, 5)) : undefined,
+      publisher: publisherFor(sourceUrl, title),
+      postedAt: typeof post.date === 'string' ? post.date : undefined,
+      sourceSeriesKey: sourceSeriesKeyFromUrl(readOnlineUrl),
+    });
+  }
+  return items;
+}
+
 export function parseListing(html: string): ComicSummary[] {
   const root = parse(html);
   const candidates = root.querySelectorAll('article, .post, .post-item, .type-post');

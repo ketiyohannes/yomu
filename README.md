@@ -6,6 +6,7 @@ Yomu is a private, Android-first comic library for browsing GetComics, downloadi
 
 - Live GetComics browsing, publisher filters, paginated search, comic details, and download-link classification.
 - Publication-run grouping in search using source-backed run identifiers, with bookmarked runs and automatic assignment of their downloaded issues.
+- One-pass bookmarked-run discovery using GetComics' date-bounded post index, exact normalized titles, and stable reader run identifiers; similarly named relaunches and spin-offs are rejected.
 - Android DownloadManager integration for background transfers, notifications, cancellation, retry, and launch-time reconciliation.
 - Read-while-downloading for direct CBZ links: Yomu fetches the ZIP directory and requested image pages with HTTP byte ranges while the complete archive downloads in the background.
 - CBZ/ZIP and CBR/RAR inspection and extraction in a local Android module, with path traversal, page-count, and extraction-size guards.

@@ -9,6 +9,7 @@ export type ComicSummary = {
   year?: number;
   publisher: Publisher;
   postedAt?: string;
+  sourceSeriesKey?: string;
 };
 
 export type DownloadOption = {
@@ -25,7 +26,6 @@ export type ComicDetails = ComicSummary & {
   language?: string;
   imageFormat?: string;
   readOnlineUrl?: string;
-  sourceSeriesKey?: string;
   downloadOptions: DownloadOption[];
 };
 
