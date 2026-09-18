@@ -129,7 +129,7 @@ export default function LibraryScreen() {
         renderItem={({ item }) => view === 'series' ? (
           <SeriesCard entry={item as SeriesView} width={(width - 40 - 14 * (columns - 1)) / columns} onOpen={() => {
             const entry = item as SeriesView;
-            if (!entry.items.length && entry.sourceSeries) router.push({ pathname: '/source-series/[id]', params: { id: entry.sourceSeries.id } });
+            if (entry.sourceSeries) router.push({ pathname: '/source-series/[id]', params: { id: entry.sourceSeries.id } });
             else router.push({ pathname: '/series/[id]', params: { id: entry.id } });
           }} onContinue={() => continueItem((item as SeriesView).items)} />
         ) : view === 'lists' ? (
