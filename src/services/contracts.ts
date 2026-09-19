@@ -28,6 +28,7 @@ export interface DownloadService {
     comicId: string;
     title: string;
     sourceUrl: string;
+    sourcePageUrl?: string;
     fileName: string;
     coverUrl?: string;
     wifiOnly?: boolean;

@@ -51,9 +51,15 @@ class YomuNativeModule : Module() {
   )
 
   private data class RangeResponse(val resolvedUrl: String, val totalSize: Long, val bytes: ByteArray)
+  internal data class DownloadProbe(val resolvedUrl: String, val rangeSupported: Boolean)
 
   override fun definition() = ModuleDefinition {
     Name("YomuNative")
+
+    AsyncFunction("probeDownload") { url: String ->
+      val result = probeDownload(url)
+      mapOf("resolvedUrl" to result.resolvedUrl, "rangeSupported" to result.rangeSupported)
+    }
 
     AsyncFunction("enqueueDownload") { url: String, fileName: String, wifiOnly: Boolean ->
       val context = requireContext()
@@ -64,7 +70,7 @@ class YomuNativeModule : Module() {
       val request = DownloadManager.Request(Uri.parse(url))
         .setTitle(fileName)
         .setDescription("Downloading for Yomu")
-        .addRequestHeader("User-Agent", "Yomu/0.1 (Android comic reader)")
+        .addRequestHeader("User-Agent", downloadUserAgent)
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationUri(Uri.fromFile(destination))
         .setAllowedOverMetered(!wifiOnly)
@@ -155,6 +161,50 @@ class YomuNativeModule : Module() {
       remoteIndexes.remove(sessionId)
       File(requireContext().cacheDir, "yomu-streams/${safeFileName(sessionId)}").deleteRecursively()
     }
+  }
+
+  private val downloadUserAgent = "Yomu/0.1 (Android comic reader)"
+
+  internal fun probeDownload(rawUrl: String): DownloadProbe {
+    var currentUrl = URL(rawUrl)
+    repeat(6) { redirectCount ->
+      if (currentUrl.protocol !in listOf("https", "http")) {
+        throw IllegalArgumentException("The download redirect uses an unsupported protocol")
+      }
+      val connection = (currentUrl.openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
+        connectTimeout = 15_000
+        readTimeout = 15_000
+        requestMethod = "GET"
+        setRequestProperty("Range", "bytes=0-0")
+        setRequestProperty("Accept-Encoding", "identity")
+        setRequestProperty("User-Agent", downloadUserAgent)
+      }
+      try {
+        val status = connection.responseCode
+        if (status in 300..399) {
+          if (redirectCount == 5) throw IllegalArgumentException("The download link redirected too many times")
+          val location = connection.getHeaderField("Location")
+            ?: throw IllegalArgumentException("The download redirect is missing its destination")
+          currentUrl = URL(currentUrl, location)
+          return@repeat
+        }
+        if (status == HttpURLConnection.HTTP_FORBIDDEN) {
+          throw IllegalStateException("This file server denied access (403). Try another copy or open this issue in your browser.")
+        }
+        if (status !in listOf(HttpURLConnection.HTTP_OK, HttpURLConnection.HTTP_PARTIAL)) {
+          throw IllegalStateException("The file server returned HTTP $status. Try another copy.")
+        }
+        val contentType = connection.contentType.orEmpty().lowercase(Locale.ROOT)
+        if (contentType.contains("text/html") || contentType.contains("application/json")) {
+          throw IllegalStateException("This link returned a web page instead of a comic archive. Try another copy.")
+        }
+        return DownloadProbe(currentUrl.toString(), status == HttpURLConnection.HTTP_PARTIAL)
+      } finally {
+        connection.disconnect()
+      }
+    }
+    throw IllegalArgumentException("The download link could not be resolved")
   }
 
   private fun requireContext(): Context = appContext.reactContext
@@ -432,7 +482,7 @@ class YomuNativeModule : Module() {
         requestMethod = "GET"
         setRequestProperty("Range", "bytes=$start-$end")
         setRequestProperty("Accept-Encoding", "identity")
-        setRequestProperty("User-Agent", "Yomu/0.1 (Android comic reader)")
+        setRequestProperty("User-Agent", downloadUserAgent)
       }
       try {
         val status = connection.responseCode
@@ -441,6 +491,9 @@ class YomuNativeModule : Module() {
           val location = connection.getHeaderField("Location") ?: throw IllegalArgumentException("The download redirect is missing its destination")
           currentUrl = URL(currentUrl, location)
           return@repeat
+        }
+        if (status == HttpURLConnection.HTTP_FORBIDDEN) {
+          throw IllegalStateException("This file server denied access (403). Try another copy or open this issue in your browser.")
         }
         if (status != HttpURLConnection.HTTP_PARTIAL) {
           throw IllegalArgumentException("This download host does not support reading before the file finishes")

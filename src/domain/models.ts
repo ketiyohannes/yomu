@@ -126,6 +126,7 @@ export type DownloadJob = {
   comicId: string;
   title: string;
   sourceUrl: string;
+  sourcePageUrl?: string;
   destinationUri: string;
   coverUrl?: string;
   state: DownloadState;

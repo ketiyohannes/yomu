@@ -46,6 +46,21 @@ class RemoteCbzTest {
   }
 
   @Test
+  fun probeFollowsRedirectAndChecksFileResponseWithoutDownloadingArchive() {
+    val result = module.probeDownload(server.url("/redirect").toString())
+    assertTrue(result.resolvedUrl.endsWith("/comic.cbz"))
+    assertTrue(result.rangeSupported)
+  }
+
+  @Test
+  fun probeExplainsForbiddenAndRejectsWebPages() {
+    val forbidden = runCatching { module.probeDownload(server.url("/forbidden.cbz").toString()) }.exceptionOrNull()
+    assertTrue(forbidden?.message?.contains("403") == true)
+    val html = runCatching { module.probeDownload(server.url("/not-a-comic.cbz").toString()) }.exceptionOrNull()
+    assertTrue(html?.message?.contains("web page") == true)
+  }
+
+  @Test
   fun fetchesAndInflatesOnlyTheRequestedPage() {
     val index = module.inspectRemoteCbz(server.url("/comic.cbz").toString())
     val output = ByteArrayOutputStream()
@@ -123,6 +138,10 @@ class RemoteCbzTest {
     dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse {
         if (request.path == "/redirect") return MockResponse().setResponseCode(302).addHeader("Location", "/comic.cbz")
+        if (request.path == "/forbidden.cbz") return MockResponse().setResponseCode(403)
+        if (request.path == "/not-a-comic.cbz") return MockResponse().setResponseCode(200)
+          .addHeader("Content-Type", "text/html")
+          .setBody("<html>Not a comic</html>")
         if (request.path == "/no-ranges.cbz") return MockResponse().setResponseCode(200).setBody(Buffer().write(bytes))
         if (request.path == "/wrong-range.cbz") return MockResponse()
           .setResponseCode(206)

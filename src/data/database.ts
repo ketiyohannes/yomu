@@ -154,6 +154,9 @@ const MIGRATIONS = [
     )
   );
   `,
+  `
+  ALTER TABLE downloads ADD COLUMN source_page_url TEXT;
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;

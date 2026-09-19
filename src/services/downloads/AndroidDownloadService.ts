@@ -10,10 +10,16 @@ function safeFileName(value: string) {
 }
 
 export class AndroidDownloadService implements DownloadService {
+  async probe(sourceUrl: string) {
+    if (!YomuNative) return { resolvedUrl: sourceUrl, rangeSupported: false };
+    return YomuNative.probeDownload(sourceUrl);
+  }
+
   async enqueue(input: {
     comicId: string;
     title: string;
     sourceUrl: string;
+    sourcePageUrl?: string;
     fileName: string;
     coverUrl?: string;
     wifiOnly?: boolean;
@@ -41,6 +47,7 @@ export class AndroidDownloadService implements DownloadService {
       comicId: input.comicId,
       title: input.title,
       sourceUrl: input.sourceUrl,
+      sourcePageUrl: input.sourcePageUrl,
       destinationUri,
       coverUrl: input.coverUrl,
       state: nativeId ? 'queued' : 'completed',
@@ -64,7 +71,9 @@ export class AndroidDownloadService implements DownloadService {
       bytesDownloaded: status.bytesDownloaded,
       totalBytes: status.totalBytes,
       progress,
-      error: status.error,
+      error: status.error?.includes('error 403')
+        ? 'File server denied access (403). Try another copy.'
+        : status.error,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -74,11 +83,13 @@ export class AndroidDownloadService implements DownloadService {
   }
 
   async retry(job: DownloadJob, wifiOnly?: boolean) {
+    const extension = /\.cbr(?:$|[?#])/i.test(job.destinationUri) ? 'cbr' : 'cbz';
     return this.enqueue({
       comicId: job.comicId,
       title: job.title,
       sourceUrl: job.sourceUrl,
-      fileName: `${job.title}.cbz`,
+      sourcePageUrl: job.sourcePageUrl,
+      fileName: `${job.title}.${extension}`,
       coverUrl: job.coverUrl,
       wifiOnly,
     });

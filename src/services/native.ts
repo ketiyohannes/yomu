@@ -10,6 +10,7 @@ export type NativeDownloadStatus = {
 };
 
 export type YomuNativeModule = {
+  probeDownload(url: string): Promise<{ resolvedUrl: string; rangeSupported: boolean }>;
   enqueueDownload(url: string, fileName: string, wifiOnly: boolean): Promise<{ id: string; destinationUri: string }>;
   queryDownload(id: string): Promise<NativeDownloadStatus>;
   cancelDownload(id: string): Promise<void>;

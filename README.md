@@ -64,7 +64,7 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 
 The app routes live in `app/`. Typed source, download, archive, and library contracts live in `src/services/contracts.ts`. GetComics parsing is isolated in `src/services/getComics`, SQLite persistence in `src/data`, and the Android bridge in `modules/yomu-native`.
 
-GetComics is an HTML source rather than a stable API. Parser fixtures protect the known markup, and the app reports source failures separately from empty searches. Direct GetComics redirects use Android DownloadManager; hosts that require an interactive flow open in the browser and can be imported afterward.
+GetComics is an HTML source rather than a stable API. Parser fixtures protect the known markup, and the app reports source failures separately from empty searches. Yomu checks direct links before sending them to Android DownloadManager. If a file server returns 403, choose another copy on the issue page or open the page in a browser and import the file afterward. A server-side 403 cannot be fixed by retrying the same link.
 
 Read now works for standard CBZ/ZIP files on direct hosts that support HTTP byte ranges. It fetches the current page and a small look-ahead cache, verifies each page against the archive CRC, and transfers reading progress to the finished local copy. CBR/RAR, ZIP64, encrypted, multipart, or non-range downloads continue through the normal full-download path. The Wi-Fi-only preference applies to both page fetching and the background archive download.
 

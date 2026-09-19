@@ -81,18 +81,25 @@ export default function ComicDetailsScreen() {
     }
     setBusy(option.id);
     try {
+      const probe = await downloadService.probe(option.url);
+      const extension = /\.cbr(?:$|[?#])/i.test(probe.resolvedUrl) ? 'cbr' : 'cbz';
       const job = await downloadService.enqueue({
         comicId: details.id,
         title: details.title,
         sourceUrl: option.url,
-        fileName: `${details.title}.cbz`,
+        sourcePageUrl: details.sourceUrl,
+        fileName: `${details.title}.${extension}`,
         coverUrl: details.coverUrl,
         wifiOnly,
       });
       await libraryRepository.saveDownload(job);
       router.replace('/downloads');
     } catch (caught) {
-      Alert.alert('Download could not start', caught instanceof Error ? caught.message : 'Please try another link.');
+      const message = caught instanceof Error ? caught.message : 'Please try another link.';
+      Alert.alert('Download could not start', message, /403|denied access/i.test(message) ? [
+        { text: 'Try another copy', style: 'cancel' },
+        { text: 'Open GetComics', onPress: () => void WebBrowser.openBrowserAsync(details.sourceUrl) },
+      ] : undefined);
     } finally {
       setBusy(undefined);
     }
@@ -104,11 +111,16 @@ export default function ComicDetailsScreen() {
     let downloadStarted = false;
     setBusy(`read-${option.id}`);
     try {
+      const probe = await downloadService.probe(option.url);
+      if (/\.cbr(?:$|[?#])/i.test(probe.resolvedUrl)) {
+        throw new Error('This copy is a CBR archive. Read now supports CBZ copies; download this copy first or choose another host.');
+      }
       const inspection = await remoteCbzService.inspect(option.url, sessionId, wifiOnly);
       const job = await downloadService.enqueue({
         comicId: details.id,
         title: details.title,
         sourceUrl: option.url,
+        sourcePageUrl: details.sourceUrl,
         fileName: `${details.title}.cbz`,
         coverUrl: details.coverUrl,
         wifiOnly,
@@ -139,7 +151,10 @@ export default function ComicDetailsScreen() {
           { text: 'Stay here', style: 'cancel' },
         ]);
       } else {
-        Alert.alert('Read now unavailable', message, [
+        Alert.alert('Read now unavailable', message, /403|denied access/i.test(message) ? [
+          { text: 'Try another copy', style: 'cancel' },
+          { text: 'Open GetComics', onPress: () => void WebBrowser.openBrowserAsync(details.sourceUrl) },
+        ] : [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Download instead', onPress: () => void chooseOption(option) },
         ]);

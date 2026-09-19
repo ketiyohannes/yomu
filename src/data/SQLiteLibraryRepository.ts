@@ -86,6 +86,7 @@ function toDownload(row: Row): DownloadJob {
     comicId: String(row.comic_id),
     title: String(row.title),
     sourceUrl: String(row.source_url),
+    sourcePageUrl: text(row.source_page_url),
     destinationUri: String(row.destination_uri),
     coverUrl: text(row.cover_url),
     state: row.state as DownloadJob['state'],
@@ -370,13 +371,13 @@ export class SQLiteLibraryRepository implements LibraryRepository {
   async saveDownload(job: DownloadJob) {
     await (await this.db()).runAsync(
       `INSERT INTO downloads (
-        id, native_id, comic_id, title, source_url, destination_uri, cover_url, state, progress,
+        id, native_id, comic_id, title, source_url, source_page_url, destination_uri, cover_url, state, progress,
         bytes_downloaded, total_bytes, error, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET native_id = excluded.native_id, destination_uri = excluded.destination_uri,
         state = excluded.state, progress = excluded.progress, bytes_downloaded = excluded.bytes_downloaded,
         total_bytes = excluded.total_bytes, error = excluded.error, updated_at = excluded.updated_at`,
-      job.id, job.nativeId ?? null, job.comicId, job.title, job.sourceUrl, job.destinationUri, job.coverUrl ?? null,
+      job.id, job.nativeId ?? null, job.comicId, job.title, job.sourceUrl, job.sourcePageUrl ?? null, job.destinationUri, job.coverUrl ?? null,
       job.state, job.progress, job.bytesDownloaded, job.totalBytes ?? null, job.error ?? null, job.createdAt, job.updatedAt,
     );
   }
