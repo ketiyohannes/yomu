@@ -61,6 +61,13 @@ class RemoteCbzTest {
   }
 
   @Test
+  fun probeReturnsChallengeHostForBrowserAuthentication() {
+    val result = module.probeDownload(server.url("/challenge-redirect").toString())
+    assertTrue(result.challengeRequired)
+    assertTrue(result.resolvedUrl.endsWith("/cloudflare"))
+  }
+
+  @Test
   fun fetchesAndInflatesOnlyTheRequestedPage() {
     val index = module.inspectRemoteCbz(server.url("/comic.cbz").toString())
     val output = ByteArrayOutputStream()
@@ -138,7 +145,10 @@ class RemoteCbzTest {
     dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse {
         if (request.path == "/redirect") return MockResponse().setResponseCode(302).addHeader("Location", "/comic.cbz")
+        if (request.path == "/challenge-redirect") return MockResponse().setResponseCode(302).addHeader("Location", "/cloudflare")
         if (request.path == "/forbidden.cbz") return MockResponse().setResponseCode(403)
+        if (request.path == "/cloudflare") return MockResponse().setResponseCode(403)
+          .addHeader("cf-mitigated", "challenge")
         if (request.path == "/not-a-comic.cbz") return MockResponse().setResponseCode(200)
           .addHeader("Content-Type", "text/html")
           .setBody("<html>Not a comic</html>")

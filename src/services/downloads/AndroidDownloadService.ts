@@ -11,7 +11,7 @@ function safeFileName(value: string) {
 
 export class AndroidDownloadService implements DownloadService {
   async probe(sourceUrl: string) {
-    if (!YomuNative) return { resolvedUrl: sourceUrl, rangeSupported: false };
+    if (!YomuNative) return { resolvedUrl: sourceUrl, rangeSupported: false, challengeRequired: false };
     return YomuNative.probeDownload(sourceUrl);
   }
 
@@ -19,6 +19,7 @@ export class AndroidDownloadService implements DownloadService {
     comicId: string;
     title: string;
     sourceUrl: string;
+    requestUrl?: string;
     sourcePageUrl?: string;
     fileName: string;
     coverUrl?: string;
@@ -30,14 +31,14 @@ export class AndroidDownloadService implements DownloadService {
     let destinationUri: string;
 
     if (YomuNative) {
-      const native = await YomuNative.enqueueDownload(input.sourceUrl, name, Boolean(input.wifiOnly));
+      const native = await YomuNative.enqueueDownload(input.requestUrl ?? input.sourceUrl, name, Boolean(input.wifiOnly));
       nativeId = native.id;
       destinationUri = native.destinationUri;
     } else {
       const directory = `${FileSystem.documentDirectory}comics/`;
       await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
       destinationUri = `${directory}${name}`;
-      const result = await FileSystem.downloadAsync(input.sourceUrl, destinationUri);
+      const result = await FileSystem.downloadAsync(input.requestUrl ?? input.sourceUrl, destinationUri);
       if (result.status < 200 || result.status >= 300) throw new Error(`Download failed with status ${result.status}.`);
     }
 
@@ -83,11 +84,16 @@ export class AndroidDownloadService implements DownloadService {
   }
 
   async retry(job: DownloadJob, wifiOnly?: boolean) {
+    const probe = await this.probe(job.sourceUrl);
+    if (probe.challengeRequired) {
+      throw new Error('This file host needs browser verification. Open the issue and choose this copy again.');
+    }
     const extension = /\.cbr(?:$|[?#])/i.test(job.destinationUri) ? 'cbr' : 'cbz';
     return this.enqueue({
       comicId: job.comicId,
       title: job.title,
       sourceUrl: job.sourceUrl,
+      requestUrl: probe.resolvedUrl,
       sourcePageUrl: job.sourcePageUrl,
       fileName: `${job.title}.${extension}`,
       coverUrl: job.coverUrl,

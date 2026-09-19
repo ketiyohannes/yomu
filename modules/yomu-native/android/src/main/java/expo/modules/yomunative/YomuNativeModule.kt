@@ -6,6 +6,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Environment
+import android.webkit.CookieManager
+import android.webkit.WebSettings
 import com.github.junrar.Archive
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -51,14 +53,26 @@ class YomuNativeModule : Module() {
   )
 
   private data class RangeResponse(val resolvedUrl: String, val totalSize: Long, val bytes: ByteArray)
-  internal data class DownloadProbe(val resolvedUrl: String, val rangeSupported: Boolean)
+  internal data class DownloadProbe(
+    val resolvedUrl: String,
+    val rangeSupported: Boolean,
+    val challengeRequired: Boolean = false,
+  )
 
   override fun definition() = ModuleDefinition {
     Name("YomuNative")
 
     AsyncFunction("probeDownload") { url: String ->
       val result = probeDownload(url)
-      mapOf("resolvedUrl" to result.resolvedUrl, "rangeSupported" to result.rangeSupported)
+      mapOf(
+        "resolvedUrl" to result.resolvedUrl,
+        "rangeSupported" to result.rangeSupported,
+        "challengeRequired" to result.challengeRequired,
+      )
+    }
+
+    AsyncFunction("hasChallengeClearance") { url: String ->
+      browserCookies(url)?.split(';')?.any { it.trim().startsWith("cf_clearance=") } == true
     }
 
     AsyncFunction("enqueueDownload") { url: String, fileName: String, wifiOnly: Boolean ->
@@ -70,11 +84,12 @@ class YomuNativeModule : Module() {
       val request = DownloadManager.Request(Uri.parse(url))
         .setTitle(fileName)
         .setDescription("Downloading for Yomu")
-        .addRequestHeader("User-Agent", downloadUserAgent)
+        .addRequestHeader("User-Agent", requestUserAgent())
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationUri(Uri.fromFile(destination))
         .setAllowedOverMetered(!wifiOnly)
         .setAllowedOverRoaming(false)
+      browserCookies(url)?.let { request.addRequestHeader("Cookie", it) }
       val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
       val id = manager.enqueue(request)
       mapOf("id" to id.toString(), "destinationUri" to Uri.fromFile(destination).toString())
@@ -165,6 +180,19 @@ class YomuNativeModule : Module() {
 
   private val downloadUserAgent = "Yomu/0.1 (Android comic reader)"
 
+  private fun requestUserAgent(): String = runCatching {
+    WebSettings.getDefaultUserAgent(requireContext())
+  }.getOrDefault(downloadUserAgent)
+
+  private fun browserCookies(url: String): String? = runCatching {
+    CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }
+  }.getOrNull()
+
+  private fun addBrowserSessionHeaders(connection: HttpURLConnection, url: URL) {
+    connection.setRequestProperty("User-Agent", requestUserAgent())
+    browserCookies(url.toString())?.let { connection.setRequestProperty("Cookie", it) }
+  }
+
   internal fun probeDownload(rawUrl: String): DownloadProbe {
     var currentUrl = URL(rawUrl)
     repeat(6) { redirectCount ->
@@ -178,7 +206,7 @@ class YomuNativeModule : Module() {
         requestMethod = "GET"
         setRequestProperty("Range", "bytes=0-0")
         setRequestProperty("Accept-Encoding", "identity")
-        setRequestProperty("User-Agent", downloadUserAgent)
+        addBrowserSessionHeaders(this, currentUrl)
       }
       try {
         val status = connection.responseCode
@@ -190,6 +218,9 @@ class YomuNativeModule : Module() {
           return@repeat
         }
         if (status == HttpURLConnection.HTTP_FORBIDDEN) {
+          if (connection.getHeaderField("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) {
+            return DownloadProbe(currentUrl.toString(), false, challengeRequired = true)
+          }
           throw IllegalStateException("This file server denied access (403). Try another copy or open this issue in your browser.")
         }
         if (status !in listOf(HttpURLConnection.HTTP_OK, HttpURLConnection.HTTP_PARTIAL)) {
@@ -482,7 +513,7 @@ class YomuNativeModule : Module() {
         requestMethod = "GET"
         setRequestProperty("Range", "bytes=$start-$end")
         setRequestProperty("Accept-Encoding", "identity")
-        setRequestProperty("User-Agent", downloadUserAgent)
+        addBrowserSessionHeaders(this, currentUrl)
       }
       try {
         val status = connection.responseCode

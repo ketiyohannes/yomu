@@ -14,6 +14,7 @@ import { pickAndImportComic } from '@/services/library/importComic';
 import { useAppStore } from '@/state/appStore';
 import { useYomuTheme } from '@/theme/theme';
 import { Cover } from '@/components/Cover';
+import { HostChallenge } from '@/components/HostChallenge';
 import { InkButton } from '@/components/InkButton';
 import { YomuText } from '@/components/YomuText';
 
@@ -32,6 +33,7 @@ export default function ComicDetailsScreen() {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const [discoveringRun, setDiscoveringRun] = useState(false);
+  const [challenge, setChallenge] = useState<{ hostUrl: string; option: DownloadOption; action: 'download' | 'read' }>();
 
   useEffect(() => {
     let active = true;
@@ -82,11 +84,16 @@ export default function ComicDetailsScreen() {
     setBusy(option.id);
     try {
       const probe = await downloadService.probe(option.url);
+      if (probe.challengeRequired) {
+        setChallenge({ hostUrl: `${new URL(probe.resolvedUrl).origin}/`, option, action: 'download' });
+        return;
+      }
       const extension = /\.cbr(?:$|[?#])/i.test(probe.resolvedUrl) ? 'cbr' : 'cbz';
       const job = await downloadService.enqueue({
         comicId: details.id,
         title: details.title,
         sourceUrl: option.url,
+        requestUrl: probe.resolvedUrl,
         sourcePageUrl: details.sourceUrl,
         fileName: `${details.title}.${extension}`,
         coverUrl: details.coverUrl,
@@ -112,14 +119,22 @@ export default function ComicDetailsScreen() {
     setBusy(`read-${option.id}`);
     try {
       const probe = await downloadService.probe(option.url);
+      if (probe.challengeRequired) {
+        setChallenge({ hostUrl: `${new URL(probe.resolvedUrl).origin}/`, option, action: 'read' });
+        return;
+      }
       if (/\.cbr(?:$|[?#])/i.test(probe.resolvedUrl)) {
         throw new Error('This copy is a CBR archive. Read now supports CBZ copies; download this copy first or choose another host.');
       }
-      const inspection = await remoteCbzService.inspect(option.url, sessionId, wifiOnly);
+      if (!probe.rangeSupported) {
+        throw new Error('This host does not support page-by-page reading. Download the comic first.');
+      }
+      const inspection = await remoteCbzService.inspect(probe.resolvedUrl, sessionId, wifiOnly);
       const job = await downloadService.enqueue({
         comicId: details.id,
         title: details.title,
         sourceUrl: option.url,
+        requestUrl: probe.resolvedUrl,
         sourcePageUrl: details.sourceUrl,
         fileName: `${details.title}.cbz`,
         coverUrl: details.coverUrl,
@@ -132,7 +147,7 @@ export default function ComicDetailsScreen() {
         id: sessionId,
         comicId: details.id,
         title: details.title,
-        sourceUrl: option.url,
+        sourceUrl: probe.resolvedUrl,
         coverUrl: details.coverUrl,
         downloadJobId: job.id,
         wifiOnly,
@@ -184,6 +199,7 @@ export default function ComicDetailsScreen() {
   if (!details) return <View style={[styles.center, { backgroundColor: colors.background }]}><YomuText variant="title">Couldn’t open this comic</YomuText><YomuText muted>{error}</YomuText><InkButton label="Go back" onPress={() => router.back()} /></View>;
 
   return (
+    <>
     <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
       <View style={styles.nav}><HeaderButton icon="arrow-back" onPress={() => router.back()} /><YomuText variant="label" muted>COMIC DETAILS</YomuText><HeaderButton icon={sourceSeries?.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} onPress={() => void toggleSeriesBookmark()} /></View>
       <View style={styles.hero}>
@@ -216,6 +232,17 @@ export default function ComicDetailsScreen() {
       </View>
       <YomuText variant="caption" muted style={styles.sourceNote}>Catalog and file links are provided by GetComics. Yomu stores only files you choose on this device.</YomuText>
     </ScrollView>
+    {challenge ? <HostChallenge
+      hostUrl={challenge.hostUrl}
+      onClose={() => setChallenge(undefined)}
+      onRetry={() => {
+        const pending = challenge;
+        setChallenge(undefined);
+        if (pending.action === 'read') void readNow(pending.option);
+        else void chooseOption(pending.option);
+      }}
+    /> : null}
+    </>
   );
 }
 
