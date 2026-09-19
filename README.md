@@ -9,11 +9,13 @@ Yomu is a private, Android-first comic library for browsing GetComics, downloadi
 - One-pass bookmarked-run discovery using GetComics' date-bounded post index, exact normalized titles, and stable reader run identifiers; similarly named relaunches and spin-offs are rejected.
 - Android DownloadManager integration for background transfers, notifications, cancellation, retry, and launch-time reconciliation.
 - Read-while-downloading for direct CBZ links: Yomu fetches the ZIP directory and requested image pages with HTTP byte ranges while the complete archive downloads in the background.
+- A shared download record for Read now and offline downloads; the reader moves to the saved archive at the same page when the background transfer finishes.
 - CBZ/ZIP and CBR/RAR inspection and extraction in a local Android module, with path traversal, page-count, and extraction-size guards.
 - Device-only SQLite library with versioned migration, reading progress, download jobs, series, grouping suggestions, and ordered reading lists.
 - Confirmation-based series grouping, batch assignment, persistent corrections, editable series covers, and safe ungrouping/deletion.
 - Custom reading lists with shared comic files/progress and drag-to-reorder reading order.
 - Full-screen paged reader with pinch/double-tap zoom, page jump, hidden controls, and automatic progress.
+- Cover-led issue cards in Discover and Library, saved local library thumbnails, a Continue reading shelf, and reusable extracted-page caches.
 - Off-white and muted charcoal themes with system/light/dark selection, stronger Noto Serif typography, and a restrained Japanese reading-room design.
 
 ## Run locally
@@ -66,6 +68,6 @@ The app routes live in `app/`. Typed source, download, archive, and library cont
 
 GetComics is an HTML source rather than a stable API. Parser fixtures protect the known markup, and the app reports source failures separately from empty searches. Yomu checks direct links before sending them to Android DownloadManager. If Cloudflare marks a 403 as a browser challenge, Yomu offers an in-app host-verification page. After the user completes it, Yomu retries with the WebView's host cookies and user agent for the probe, background transfer, and page requests. This is experimental until verified on a phone; embedded browser challenges and clearance may still fail. The alternative is another copy, or a browser download followed by import. Other server-side 403 responses remain errors.
 
-Read now works for standard CBZ/ZIP files on direct hosts that support HTTP byte ranges. It fetches the current page and a small look-ahead cache, verifies each page against the archive CRC, and transfers reading progress to the finished local copy. CBR/RAR, ZIP64, encrypted, multipart, or non-range downloads continue through the normal full-download path. The Wi-Fi-only preference applies to both page fetching and the background archive download.
+Read now works for standard CBZ/ZIP files on direct hosts that support HTTP byte ranges. It fetches the current page and a small look-ahead cache, verifies each page against the archive CRC, and saves the full archive through the same download job shown in Downloads. When that job finishes, the reader switches to local pages at the current page. Reopening the issue uses its saved archive and extracted-page cache. CBR/RAR, ZIP64, encrypted, multipart, or non-range downloads continue through the normal full-download path. The Wi-Fi-only preference applies to both page fetching and the background archive download.
 
 Yomu does not infer that a run is complete. Publication year can inform a suggestion but never assigns a comic without confirmation. User-confirmed grouping remains authoritative.

@@ -154,16 +154,14 @@ export default function SearchScreen() {
   const header = (
     <View style={styles.header}>
       <View style={styles.intro}>
-        <YomuText variant="caption" style={{ color: colors.persimmon, letterSpacing: 2 }}>FIND A STORY</YomuText>
-        <YomuText variant="hero">Search by series.</YomuText>
-        <YomuText muted>Related issues are collected into runs when the source provides a reliable match.</YomuText>
+        <YomuText variant="hero">Discover</YomuText>
       </View>
       {!activeQuery ? <FlatList horizontal showsHorizontalScrollIndicator={false} data={FILTERS} keyExtractor={(item) => item} contentContainerStyle={styles.filters} renderItem={({ item }) => {
         const active = item === filter;
         return <Pressable onPress={() => selectFilter(item)} style={[styles.filter, { backgroundColor: active ? colors.mossSoft : 'transparent', borderColor: active ? colors.mossSoft : colors.line }]}><YomuText variant="label" style={{ color: active ? colors.moss : colors.secondaryInk }}>{item}</YomuText></Pressable>;
       }} /> : <View style={[styles.segmented, { backgroundColor: colors.surface }]}>{(['series', 'issues'] as ResultMode[]).map((entry) => <Pressable key={entry} onPress={() => setMode(entry)} style={[styles.segment, mode === entry && { backgroundColor: colors.elevated }]}><YomuText variant="label" style={{ color: mode === entry ? colors.ink : colors.secondaryInk }}>{entry === 'series' ? 'Series' : 'Issues'}</YomuText></Pressable>)}</View>}
       <View style={styles.sectionRow}>
-        <View style={{ flex: 1 }}><YomuText variant="title" style={{ fontSize: 21 }}>{activeQuery ? `Results for “${activeQuery}”` : filter === 'All' ? 'New arrivals' : `${filter} shelf`}</YomuText>{grouping ? <View style={styles.identifying}><ActivityIndicator size="small" color={colors.moss} /><YomuText variant="caption" muted>Identifying publication runs…</YomuText></View> : null}</View>
+        <View style={{ flex: 1 }}><YomuText variant="title" style={{ fontSize: 21 }}>{activeQuery ? `Results for “${activeQuery}”` : filter === 'All' ? 'New arrivals' : filter}</YomuText>{grouping ? <ActivityIndicator size="small" color={colors.moss} style={{ alignSelf: 'flex-start', marginTop: 6 }} /> : null}</View>
         {results.length ? <YomuText variant="caption" muted>{results.length} shown</YomuText> : null}
       </View>
     </View>
@@ -205,7 +203,7 @@ export default function SearchScreen() {
 
 function SourceSeriesCard({ series, width, discovering, onOpen, onBookmark }: { series: SourceSeries; width: number; discovering: boolean; onOpen: () => void; onBookmark: () => void }) {
   const { colors } = useYomuTheme();
-  return <View style={{ width }}><Pressable disabled={discovering} onPress={onOpen} style={({ pressed }) => [styles.seriesCard, { opacity: pressed ? 0.75 : 1 }]}><View style={[styles.coverShadow, { shadowColor: colors.shadow }]}><Cover uri={series.coverUrl} width={width} /></View><View style={styles.seriesTitle}><YomuText variant="label" numberOfLines={2} style={{ flex: 1 }}>{series.name}</YomuText><Pressable disabled={discovering} accessibilityLabel={series.bookmarkedAt ? 'Remove series bookmark' : 'Bookmark series'} hitSlop={10} onPress={onBookmark}>{discovering ? <ActivityIndicator size="small" color={colors.moss} /> : <Ionicons name={series.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} size={20} color={series.bookmarkedAt ? colors.persimmon : colors.moss} />}</Pressable></View><YomuText variant="caption" style={{ color: colors.persimmon }}>{series.publisher}{series.startYear ? ` · ${series.startYear}` : ''}</YomuText><YomuText variant="caption" muted>{discovering ? 'Finding exact run matches…' : `${series.issueCount} known ${series.issueCount === 1 ? 'issue' : 'issues'}`}</YomuText></Pressable></View>;
+  return <View style={{ width }}><Pressable disabled={discovering} onPress={onOpen} style={({ pressed }) => [styles.seriesCard, { opacity: pressed ? 0.75 : 1, backgroundColor: colors.elevated, borderColor: colors.line }]}><View style={[styles.coverShadow, { shadowColor: colors.shadow }]}><Cover uri={series.coverUrl} width={width - 16} radius={9} /></View><View style={styles.seriesTitle}><YomuText variant="label" numberOfLines={2} style={{ flex: 1 }}>{series.name}</YomuText><Pressable disabled={discovering} accessibilityLabel={series.bookmarkedAt ? 'Remove series bookmark' : 'Bookmark series'} hitSlop={10} onPress={onBookmark}>{discovering ? <ActivityIndicator size="small" color={colors.moss} /> : <Ionicons name={series.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} size={20} color={series.bookmarkedAt ? colors.persimmon : colors.moss} />}</Pressable></View><YomuText variant="caption" muted>{series.issueCount} {series.issueCount === 1 ? 'issue' : 'issues'}</YomuText></Pressable></View>;
 }
 
 const styles = StyleSheet.create({
@@ -213,7 +211,7 @@ const styles = StyleSheet.create({
   results: { flex: 1 },
   pinnedSearch: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, zIndex: 2 },
   content: { paddingHorizontal: 20, paddingBottom: 32 },
-  header: { paddingTop: 14, paddingBottom: 24, gap: 20 },
+  header: { paddingTop: 14, paddingBottom: 24, gap: 16 },
   intro: { gap: 8, maxWidth: 520 },
   search: { flexDirection: 'row', alignItems: 'center', height: 52, paddingHorizontal: 16, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, gap: 10 },
   input: { flex: 1, fontSize: 15, height: 50 },
@@ -225,7 +223,7 @@ const styles = StyleSheet.create({
   identifying: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   more: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 99, paddingVertical: 12, paddingHorizontal: 18, marginTop: 32 },
-  seriesCard: { gap: 6 },
+  seriesCard: { gap: 6, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 8 },
   coverShadow: { shadowOpacity: 0.15, shadowRadius: 12, shadowOffset: { width: 0, height: 7 }, elevation: 4 },
   seriesTitle: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 3 },
 });

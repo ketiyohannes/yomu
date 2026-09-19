@@ -56,6 +56,7 @@ export interface LibraryRepository {
   getItem(id: string): Promise<LibraryItem | null>;
   importItem(item: LibraryItem): Promise<void>;
   deleteItem(id: string): Promise<void>;
+  setLocalCoverUri(id: string, uri: string): Promise<void>;
   updateProgress(id: string, currentPage: number, pageCount: number): Promise<void>;
   listSeries(): Promise<Series[]>;
   getSeries(id: string): Promise<{ series: Series; items: LibraryItem[] } | null>;

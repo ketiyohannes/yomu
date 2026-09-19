@@ -10,6 +10,7 @@ import type { LibraryItem, StreamingSession } from '@/domain/models';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { archiveService } from '@/services/archives/NativeArchiveService';
 import { remoteCbzService } from '@/services/archives/RemoteCbzService';
+import { reconcileDownloads } from '@/services/downloads/reconcileDownloads';
 import { fonts } from '@/theme/theme';
 import { YomuText } from '@/components/YomuText';
 
@@ -22,6 +23,8 @@ export default function ReaderScreen() {
   const insets = useSafeAreaInsets();
   const listRef = useRef<FlatList<PageValue>>(null);
   const requestedPages = useRef(new Set<number>());
+  const currentPageRef = useRef(0);
+  const handingOff = useRef(false);
   const [item, setItem] = useState<LibraryItem>();
   const [session, setSession] = useState<StreamingSession>();
   const [pages, setPages] = useState<PageValue[]>([]);
@@ -67,13 +70,31 @@ export default function ReaderScreen() {
   useEffect(() => {
     let active = true;
     requestedPages.current.clear();
+    setItem(undefined);
+    setSession(undefined);
+    setPages([]);
+    setError(undefined);
+    handingOff.current = false;
     if (streaming) {
       void libraryRepository.getStreamingSession(id).then(async (remote) => {
         if (!remote || !active) {
           if (active) setError('This read-while-downloading session is no longer available.');
           return;
         }
+        const linkedJob = remote.downloadJobId
+          ? (await libraryRepository.listDownloads()).find((job) => job.id === remote.downloadJobId)
+          : undefined;
+        const local = linkedJob
+          ? (await libraryRepository.listItems()).find((entry) => entry.archiveUri === linkedJob.destinationUri)
+          : undefined;
+        if (local) {
+          await libraryRepository.updateProgress(local.id, Math.min(remote.currentPage, Math.max(0, local.pageCount - 1)), local.pageCount);
+          if (active) router.replace({ pathname: '/reader/[id]', params: { id: local.id } });
+          return;
+        }
+        if (!active) return;
         setSession(remote);
+        currentPageRef.current = remote.currentPage;
         setCurrent(Math.max(0, Math.min(remote.currentPage, remote.pageCount - 1)));
         setPages(Array<PageValue>(remote.pageCount).fill(null));
         prefetch(remote, remote.currentPage);
@@ -85,6 +106,7 @@ export default function ReaderScreen() {
           return;
         }
         setItem(libraryItem);
+        currentPageRef.current = libraryItem.currentPage;
         setCurrent(Math.max(0, libraryItem.currentPage));
         try {
           const prepared = await archiveService.prepare(libraryItem.archiveUri, libraryItem.id);
@@ -99,8 +121,42 @@ export default function ReaderScreen() {
     return () => { active = false; };
   }, [id, prefetch, streaming]);
 
+  useEffect(() => {
+    if (!streaming || !session?.downloadJobId) return;
+    let active = true;
+    const handoff = async () => {
+      if (handingOff.current) return;
+      handingOff.current = true;
+      try {
+        const result = await reconcileDownloads();
+        if (!active || result.jobs.find((job) => job.id === session.downloadJobId)?.state !== 'completed') return;
+        const job = result.jobs.find((entry) => entry.id === session.downloadJobId)!;
+        const local = (await libraryRepository.listItems()).find((entry) => entry.archiveUri === job.destinationUri);
+        if (!local || !active) return;
+        const localPages = await archiveService.prepare(local.archiveUri, local.id);
+        if (!active) return;
+        const page = Math.min(currentPageRef.current, Math.max(0, localPages.length - 1));
+        await libraryRepository.updateProgress(local.id, page, localPages.length);
+        setPages(localPages);
+        setCurrent(page);
+        currentPageRef.current = page;
+        setItem({ ...local, currentPage: page, pageCount: localPages.length });
+        setSession(undefined);
+        setPageErrors({});
+      } catch {
+        // Keep the stream available while Android or archive preparation catches up.
+      } finally {
+        handingOff.current = false;
+      }
+    };
+    void handoff();
+    const timer = setInterval(() => void handoff(), 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [session, streaming]);
+
   const savePage = useCallback((page: number) => {
     setCurrent(page);
+    currentPageRef.current = page;
     if (session) {
       void libraryRepository.updateStreamingProgress(session.id, page);
       prefetch(session, page);

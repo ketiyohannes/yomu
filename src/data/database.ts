@@ -157,6 +157,9 @@ const MIGRATIONS = [
   `
   ALTER TABLE downloads ADD COLUMN source_page_url TEXT;
   `,
+  `
+  ALTER TABLE library_items ADD COLUMN local_cover_uri TEXT;
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;

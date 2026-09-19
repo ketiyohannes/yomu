@@ -5,6 +5,7 @@ import { parseComicIdentity } from '@/domain/grouping';
 import { makeId } from '@/data/id';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { archiveService } from '@/services/archives/NativeArchiveService';
+import { ensureLocalCover } from './coverCache';
 
 function safeFileName(value: string) {
   return value.replace(/[^a-z0-9._-]+/gi, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 140);
@@ -18,6 +19,7 @@ async function addToLibrary(input: {
   coverUrl?: string;
   publishedYear?: number;
   currentPage?: number;
+  lastReadAt?: string;
 }) {
   const identity = parseComicIdentity(input.title);
   const inspection = await archiveService.inspect(input.archiveUri);
@@ -39,8 +41,10 @@ async function addToLibrary(input: {
     currentPage: Math.max(0, Math.min(input.currentPage ?? 0, Math.max(0, inspection.pageCount - 1))),
     status: input.currentPage && input.currentPage > 0 ? (input.currentPage >= inspection.pageCount - 1 ? 'completed' : 'reading') : 'unread',
     addedAt: new Date().toISOString(),
+    lastReadAt: input.lastReadAt,
   };
   await libraryRepository.importItem(item);
+  void ensureLocalCover(item);
   return item;
 }
 
@@ -75,12 +79,15 @@ export async function pickAndImportComic(details?: ComicDetails) {
 export async function importCompletedDownload(job: DownloadJob) {
   const existing = (await libraryRepository.listItems()).find((item) => item.sourceId === job.comicId && item.archiveUri === job.destinationUri);
   if (existing) return existing;
-  const streaming = await libraryRepository.getStreamingSessionForComic(job.comicId);
+  const recentSession = await libraryRepository.getStreamingSessionForComic(job.comicId);
+  const streaming = recentSession?.downloadJobId === job.id ? recentSession : undefined;
   return addToLibrary({
     title: job.title,
     archiveUri: job.destinationUri,
     sourceId: job.comicId,
+    sourceUrl: job.sourcePageUrl,
     coverUrl: job.coverUrl,
     currentPage: streaming?.currentPage,
+    lastReadAt: streaming?.updatedAt,
   });
 }

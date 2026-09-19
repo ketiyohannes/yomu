@@ -34,6 +34,7 @@ class YomuNativeModule : Module() {
   private val maxCentralDirectoryBytes = 32L * 1024L * 1024L
   private val maxRemotePageBytes = 128L * 1024L * 1024L
   private val remoteIndexes = ConcurrentHashMap<String, RemoteZipIndex>()
+  private val archiveCacheLock = Any()
 
   internal data class RemoteZipEntry(
     val name: String,
@@ -143,14 +144,29 @@ class YomuNativeModule : Module() {
     AsyncFunction("prepareArchive") { archiveUri: String, itemId: String ->
       val archive = localFileFor(Uri.parse(archiveUri))
       val destination = File(requireContext().cacheDir, "yomu-pages/${safeFileName(itemId)}")
-      if (destination.exists()) destination.deleteRecursively()
-      destination.mkdirs()
-      val pages = when (archiveFormat(archive)) {
-        "cbz" -> extractZip(archive, destination)
-        "cbr" -> extractRar(archive, destination)
-        else -> throw IllegalArgumentException("Yomu supports CBZ/ZIP and CBR/RAR files")
+      synchronized(archiveCacheLock) {
+        val signature = "${archive.length()}:${archive.lastModified()}"
+        val marker = File(destination, ".complete")
+        if (marker.exists() && marker.readText() == signature) {
+          val cached = destination.walkTopDown().filter { it.isFile && isImage(it.name) }.toList()
+          if (cached.isNotEmpty()) return@synchronized naturalSort(cached).map { Uri.fromFile(it).toString() }
+        }
+        if (destination.exists()) destination.deleteRecursively()
+        destination.mkdirs()
+        try {
+          val pages = when (archiveFormat(archive)) {
+            "cbz" -> extractZip(archive, destination)
+            "cbr" -> extractRar(archive, destination)
+            else -> throw IllegalArgumentException("Yomu supports CBZ/ZIP and CBR/RAR files")
+          }
+          if (pages.isEmpty()) throw IllegalArgumentException("Archive contains no readable pages")
+          marker.writeText(signature)
+          naturalSort(pages).map { Uri.fromFile(it).toString() }
+        } catch (error: Exception) {
+          destination.deleteRecursively()
+          throw error
+        }
       }
-      naturalSort(pages).map { Uri.fromFile(it).toString() }
     }
 
     AsyncFunction("clearArchiveCache") { itemId: String ->

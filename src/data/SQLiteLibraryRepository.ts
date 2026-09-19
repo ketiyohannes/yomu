@@ -27,6 +27,7 @@ function toItem(row: Row): LibraryItem {
     originalTitle: String(row.original_title),
     displayTitle: String(row.display_title),
     coverUrl: text(row.cover_url),
+    localCoverUri: text(row.local_cover_uri),
     archiveUri: String(row.archive_uri),
     cacheDirectory: text(row.cache_directory),
     issueLabel: text(row.issue_label),
@@ -179,15 +180,16 @@ export class SQLiteLibraryRepository implements LibraryRepository {
     await db.withTransactionAsync(async () => {
       await db.runAsync(
         `INSERT INTO library_items (
-          id, source_id, source_url, original_title, display_title, cover_url, archive_uri, cache_directory,
+          id, source_id, source_url, original_title, display_title, cover_url, local_cover_uri, archive_uri, cache_directory,
           issue_label, issue_number, edition_type, published_year, series_id, page_count, current_page, status,
           added_at, last_read_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           archive_uri = excluded.archive_uri, cache_directory = excluded.cache_directory,
-          page_count = excluded.page_count, cover_url = COALESCE(excluded.cover_url, library_items.cover_url)`,
+          page_count = excluded.page_count, cover_url = COALESCE(excluded.cover_url, library_items.cover_url),
+          local_cover_uri = COALESCE(excluded.local_cover_uri, library_items.local_cover_uri)`,
         item.id, item.sourceId ?? null, item.sourceUrl ?? null, item.originalTitle, item.displayTitle,
-        item.coverUrl ?? null, item.archiveUri, item.cacheDirectory ?? null, item.issueLabel ?? identity.issueLabel ?? null,
+        item.coverUrl ?? null, item.localCoverUri ?? null, item.archiveUri, item.cacheDirectory ?? null, item.issueLabel ?? identity.issueLabel ?? null,
         item.issueNumber ?? identity.issueNumber ?? null, item.editionType ?? identity.editionType,
         item.publishedYear ?? identity.publishedYear ?? null, targetSeriesId ?? null, item.pageCount, item.currentPage,
         item.status, item.addedAt, item.lastReadAt ?? null,
@@ -207,6 +209,10 @@ export class SQLiteLibraryRepository implements LibraryRepository {
 
   async deleteItem(id: string) {
     await (await this.db()).runAsync('DELETE FROM library_items WHERE id = ?', id);
+  }
+
+  async setLocalCoverUri(id: string, uri: string) {
+    await (await this.db()).runAsync('UPDATE library_items SET local_cover_uri = ? WHERE id = ?', uri, id);
   }
 
   async updateProgress(id: string, currentPage: number, pageCount: number) {

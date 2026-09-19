@@ -67,6 +67,7 @@ export type LibraryItem = {
   originalTitle: string;
   displayTitle: string;
   coverUrl?: string;
+  localCoverUri?: string;
   archiveUri: string;
   cacheDirectory?: string;
   issueLabel?: string;

@@ -8,6 +8,7 @@ import { sourceSeriesCandidateFromDetails } from '@/domain/sourceSeries';
 import { makeId } from '@/data/id';
 import { getComicsSource } from '@/services/getComics/GetComicsSource';
 import { downloadService } from '@/services/downloads/AndroidDownloadService';
+import { findExistingCopy } from '@/services/downloads/existingCopy';
 import { remoteCbzService } from '@/services/archives/RemoteCbzService';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { pickAndImportComic } from '@/services/library/importComic';
@@ -83,6 +84,15 @@ export default function ComicDetailsScreen() {
     }
     setBusy(option.id);
     try {
+      const existing = await findExistingCopy(details.id, option.url);
+      if (existing.item) {
+        router.push({ pathname: '/reader/[id]', params: { id: existing.item.id } });
+        return;
+      }
+      if (existing.activeJob) {
+        router.replace('/downloads');
+        return;
+      }
       const probe = await downloadService.probe(option.url);
       if (probe.challengeRequired) {
         setChallenge({ hostUrl: `${new URL(probe.resolvedUrl).origin}/`, option, action: 'download' });
@@ -118,6 +128,15 @@ export default function ComicDetailsScreen() {
     let downloadStarted = false;
     setBusy(`read-${option.id}`);
     try {
+      const existing = await findExistingCopy(details.id, option.url);
+      if (existing.item) {
+        router.push({ pathname: '/reader/[id]', params: { id: existing.item.id } });
+        return;
+      }
+      if (existing.session) {
+        router.push({ pathname: '/reader/[id]', params: { id: existing.session.id, stream: '1' } });
+        return;
+      }
       const probe = await downloadService.probe(option.url);
       if (probe.challengeRequired) {
         setChallenge({ hostUrl: `${new URL(probe.resolvedUrl).origin}/`, option, action: 'read' });
@@ -130,7 +149,7 @@ export default function ComicDetailsScreen() {
         throw new Error('This host does not support page-by-page reading. Download the comic first.');
       }
       const inspection = await remoteCbzService.inspect(probe.resolvedUrl, sessionId, wifiOnly);
-      const job = await downloadService.enqueue({
+      const job = existing.activeJob ?? await downloadService.enqueue({
         comicId: details.id,
         title: details.title,
         sourceUrl: option.url,
@@ -141,7 +160,7 @@ export default function ComicDetailsScreen() {
         wifiOnly,
       });
       downloadStarted = true;
-      await libraryRepository.saveDownload(job);
+      if (!existing.activeJob) await libraryRepository.saveDownload(job);
       const now = new Date().toISOString();
       await libraryRepository.saveStreamingSession({
         id: sessionId,

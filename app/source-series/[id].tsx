@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, use
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import type { LibraryItem, SourceSeries, SourceSeriesIssue } from '@/domain/models';
+import { libraryCoverUri } from '@/domain/libraryView';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { getComicsSource } from '@/services/getComics/GetComicsSource';
 import { useAppStore } from '@/state/appStore';
@@ -72,13 +73,13 @@ export default function SourceSeriesScreen() {
   if (!series && !error) return <View style={[styles.center, { backgroundColor: colors.background }]}><ActivityIndicator color={colors.moss} /><YomuText muted>Opening the series…</YomuText></View>;
   if (!series) return <View style={[styles.center, { backgroundColor: colors.background }]}><YomuText variant="title">Series unavailable</YomuText><YomuText muted>{error}</YomuText><InkButton label="Go back" onPress={() => router.back()} /></View>;
   const ownedCount = issues.filter((issue) => owned.some((item) => item.sourceId === issue.id)).length;
+  const firstOwned = owned.find((item) => issues.some((issue) => issue.id === item.sourceId));
 
   const header = <View style={styles.header}>
     <View style={styles.nav}><Pressable accessibilityLabel="Go back" onPress={() => router.back()} style={[styles.roundButton, { backgroundColor: colors.elevated }]}><Ionicons name="arrow-back" size={21} color={colors.ink} /></Pressable><YomuText variant="caption" muted>SERIES</YomuText><Pressable accessibilityLabel={series.bookmarkedAt ? 'Remove bookmark' : 'Bookmark series'} onPress={() => void toggleBookmark()} style={[styles.roundButton, { backgroundColor: series.bookmarkedAt ? colors.mossSoft : colors.elevated }]}><Ionicons name={series.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} size={21} color={series.bookmarkedAt ? colors.persimmon : colors.ink} /></Pressable></View>
-    <View style={styles.hero}><Cover uri={series.coverUrl} width={132} radius={6} /><View style={styles.heroCopy}><YomuText variant="caption" style={{ color: colors.persimmon, letterSpacing: 1.4 }}>{series.publisher.toUpperCase()}{series.startYear ? ` · ${series.startYear}` : ''}</YomuText><YomuText variant="hero" style={{ fontSize: 29, lineHeight: 36 }}>{series.name}</YomuText><YomuText muted>{issues.length} known {issues.length === 1 ? 'issue' : 'issues'} · {ownedCount} owned</YomuText><View style={styles.heroActions}><InkButton label={series.bookmarkedAt ? 'Bookmarked' : 'Bookmark series'} icon={series.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} kind={series.bookmarkedAt ? 'soft' : 'filled'} onPress={() => void toggleBookmark()} />{series.localSeriesId && ownedCount ? <InkButton label="Library progress" icon="stats-chart-outline" kind="ghost" onPress={() => router.push({ pathname: '/series/[id]', params: { id: series.localSeriesId! } })} /> : null}</View></View></View>
-    <View style={[styles.note, { backgroundColor: colors.mossSoft }]}><Ionicons name="albums-outline" size={20} color={colors.moss} /><YomuText variant="caption" style={{ flex: 1 }}>Yomu scans the run’s full date range, then keeps only issues carrying this exact publication-run identifier.</YomuText></View>
+    <View style={styles.hero}><Cover uri={firstOwned ? libraryCoverUri(firstOwned) : series.coverUrl} width={132} radius={6} /><View style={styles.heroCopy}><YomuText variant="caption" style={{ color: colors.persimmon, letterSpacing: 1.4 }}>{series.publisher.toUpperCase()}{series.startYear ? ` · ${series.startYear}` : ''}</YomuText><YomuText variant="hero" style={{ fontSize: 29, lineHeight: 36 }}>{series.name}</YomuText><YomuText muted>{issues.length} {issues.length === 1 ? 'issue' : 'issues'} · {ownedCount} owned</YomuText><View style={styles.heroActions}><InkButton label={series.bookmarkedAt ? 'Bookmarked' : 'Bookmark'} icon={series.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} kind={series.bookmarkedAt ? 'soft' : 'filled'} onPress={() => void toggleBookmark()} />{series.localSeriesId && ownedCount ? <InkButton label="Library progress" icon="stats-chart-outline" kind="ghost" onPress={() => router.push({ pathname: '/series/[id]', params: { id: series.localSeriesId! } })} /> : null}</View></View></View>
     {error ? <YomuText variant="caption" style={{ color: colors.danger }}>{error}</YomuText> : null}
-    <YomuText variant="title" style={{ fontSize: 21 }}>Known issues</YomuText>
+    <YomuText variant="title" style={{ fontSize: 21 }}>Issues</YomuText>
   </View>;
 
   return <FlatList
@@ -92,7 +93,7 @@ export default function SourceSeriesScreen() {
     ItemSeparatorComponent={() => <View style={{ height: 28 }} />}
     ListHeaderComponent={header}
     ListEmptyComponent={<EmptyState icon="albums-outline" title="No issues discovered yet" message="Pull down to search GetComics for this publication run." />}
-    renderItem={({ item }) => <View><ComicCard comic={item} width={cardWidth} onPress={() => router.push({ pathname: '/comic/[id]', params: { id: item.id, url: item.sourceUrl } })} />{owned.some((entry) => entry.sourceId === item.id) ? <View style={[styles.owned, { backgroundColor: colors.mossSoft }]}><Ionicons name="checkmark" size={13} color={colors.moss} /><YomuText variant="caption" style={{ color: colors.moss }}>Owned</YomuText></View> : null}</View>}
+    renderItem={({ item }) => { const local = owned.find((entry) => entry.sourceId === item.id); return <View><ComicCard comic={{ ...item, coverUrl: local ? libraryCoverUri(local) : item.coverUrl }} width={cardWidth} onPress={() => router.push(local ? { pathname: '/reader/[id]', params: { id: local.id } } : { pathname: '/comic/[id]', params: { id: item.id, url: item.sourceUrl } })} />{local ? <View style={[styles.owned, { backgroundColor: colors.mossSoft }]}><Ionicons name="checkmark" size={13} color={colors.moss} /><YomuText variant="caption" style={{ color: colors.moss }}>Owned</YomuText></View> : null}</View>; }}
     refreshControl={<RefreshControl tintColor={colors.moss} refreshing={refreshing} onRefresh={() => void refreshRun()} />}
   />;
 }
@@ -105,7 +106,6 @@ const styles = StyleSheet.create({
   hero: { flexDirection: 'row', alignItems: 'flex-end', gap: 20 },
   heroCopy: { flex: 1, gap: 9 },
   heroActions: { gap: 5, alignItems: 'stretch' },
-  note: { padding: 14, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
   owned: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 99, marginTop: 7 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 30, gap: 14 },
 });

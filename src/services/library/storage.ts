@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import type { LibraryItem } from '@/domain/models';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { archiveService } from '@/services/archives/NativeArchiveService';
+import { deleteLocalCover } from './coverCache';
 
 async function directorySize(uri: string): Promise<number> {
   const info = await FileSystem.getInfoAsync(uri);
@@ -28,5 +29,6 @@ export async function getStorageUsage() {
 export async function deleteLibraryItem(item: LibraryItem) {
   await archiveService.clear(item.id);
   await FileSystem.deleteAsync(item.archiveUri, { idempotent: true });
+  await deleteLocalCover(item);
   await libraryRepository.deleteItem(item.id);
 }
