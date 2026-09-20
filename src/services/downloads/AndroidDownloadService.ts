@@ -5,13 +5,21 @@ import { makeId } from '@/data/id';
 import { YomuNative } from '@/services/native';
 
 function safeFileName(value: string) {
-  const trimmed = value.replace(/[^a-z0-9._-]+/gi, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '');
+  const trimmed = value
+    .replace(/[^a-z0-9._-]+/gi, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-|-$/g, '');
   return trimmed.slice(0, 120) || `comic-${Date.now()}.cbz`;
 }
 
 export class AndroidDownloadService implements DownloadService {
   async probe(sourceUrl: string) {
-    if (!YomuNative) return { resolvedUrl: sourceUrl, rangeSupported: false, challengeRequired: false };
+    if (!YomuNative)
+      return {
+        resolvedUrl: sourceUrl,
+        rangeSupported: false,
+        challengeRequired: false,
+      };
     return YomuNative.probeDownload(sourceUrl);
   }
 
@@ -31,15 +39,23 @@ export class AndroidDownloadService implements DownloadService {
     let destinationUri: string;
 
     if (YomuNative) {
-      const native = await YomuNative.enqueueDownload(input.requestUrl ?? input.sourceUrl, name, Boolean(input.wifiOnly));
+      const native = await YomuNative.enqueueDownload(
+        input.requestUrl ?? input.sourceUrl,
+        name,
+        Boolean(input.wifiOnly),
+      );
       nativeId = native.id;
       destinationUri = native.destinationUri;
     } else {
       const directory = `${FileSystem.documentDirectory}comics/`;
       await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
       destinationUri = `${directory}${name}`;
-      const result = await FileSystem.downloadAsync(input.requestUrl ?? input.sourceUrl, destinationUri);
-      if (result.status < 200 || result.status >= 300) throw new Error(`Download failed with status ${result.status}.`);
+      const result = await FileSystem.downloadAsync(
+        input.requestUrl ?? input.sourceUrl,
+        destinationUri,
+      );
+      if (result.status < 200 || result.status >= 300)
+        throw new Error(`Download failed with status ${result.status}.`);
     }
 
     return {
@@ -62,9 +78,12 @@ export class AndroidDownloadService implements DownloadService {
   async status(job: DownloadJob): Promise<DownloadJob> {
     if (!job.nativeId || !YomuNative) return job;
     const status = await YomuNative.queryDownload(job.nativeId);
-    const progress = status.totalBytes && status.totalBytes > 0
-      ? Math.min(1, status.bytesDownloaded / status.totalBytes)
-      : status.state === 'completed' ? 1 : job.progress;
+    const progress =
+      status.totalBytes && status.totalBytes > 0
+        ? Math.min(1, status.bytesDownloaded / status.totalBytes)
+        : status.state === 'completed'
+          ? 1
+          : job.progress;
     return {
       ...job,
       state: status.state,
@@ -80,15 +99,20 @@ export class AndroidDownloadService implements DownloadService {
   }
 
   async cancel(job: DownloadJob) {
-    if (job.nativeId && YomuNative) await YomuNative.cancelDownload(job.nativeId);
+    if (job.nativeId && YomuNative)
+      await YomuNative.cancelDownload(job.nativeId);
   }
 
   async retry(job: DownloadJob, wifiOnly?: boolean) {
     const probe = await this.probe(job.sourceUrl);
     if (probe.challengeRequired) {
-      throw new Error('This file host needs browser verification. Open the issue and choose this copy again.');
+      throw new Error(
+        'This file host needs browser verification. Open the issue and choose this copy again.',
+      );
     }
-    const extension = /\.cbr(?:$|[?#])/i.test(job.destinationUri) ? 'cbr' : 'cbz';
+    const extension = /\.cbr(?:$|[?#])/i.test(job.destinationUri)
+      ? 'cbr'
+      : 'cbz';
     return this.enqueue({
       comicId: job.comicId,
       title: job.title,

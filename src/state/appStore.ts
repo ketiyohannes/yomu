@@ -27,7 +27,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     ]);
     set({
       hydrated: true,
-      themeMode: themeMode === 'light' || themeMode === 'dark' ? themeMode : 'system',
+      themeMode:
+        themeMode === 'light' || themeMode === 'dark' ? themeMode : 'system',
       wifiOnly: wifiOnly === 'true',
     });
   },
@@ -41,4 +42,3 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   refreshLibrary: () => set({ libraryRevision: get().libraryRevision + 1 }),
 }));
-

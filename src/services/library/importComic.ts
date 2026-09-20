@@ -8,7 +8,11 @@ import { archiveService } from '@/services/archives/NativeArchiveService';
 import { ensureLocalCover } from './coverCache';
 
 function safeFileName(value: string) {
-  return value.replace(/[^a-z0-9._-]+/gi, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 140);
+  return value
+    .replace(/[^a-z0-9._-]+/gi, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 140);
 }
 
 async function addToLibrary(input: {
@@ -23,7 +27,10 @@ async function addToLibrary(input: {
 }) {
   const identity = parseComicIdentity(input.title);
   const inspection = await archiveService.inspect(input.archiveUri);
-  if (!inspection.valid) throw new Error('This file is not a readable CBZ or CBR archive. Use a Yomu development build to inspect archives.');
+  if (!inspection.valid)
+    throw new Error(
+      'This file is not a readable CBZ or CBR archive. Use a Yomu development build to inspect archives.',
+    );
   const id = makeId('comic');
   const item: LibraryItem = {
     id,
@@ -38,8 +45,16 @@ async function addToLibrary(input: {
     editionType: identity.editionType,
     publishedYear: input.publishedYear ?? identity.publishedYear,
     pageCount: inspection.pageCount,
-    currentPage: Math.max(0, Math.min(input.currentPage ?? 0, Math.max(0, inspection.pageCount - 1))),
-    status: input.currentPage && input.currentPage > 0 ? (input.currentPage >= inspection.pageCount - 1 ? 'completed' : 'reading') : 'unread',
+    currentPage: Math.max(
+      0,
+      Math.min(input.currentPage ?? 0, Math.max(0, inspection.pageCount - 1)),
+    ),
+    status:
+      input.currentPage && input.currentPage > 0
+        ? input.currentPage >= inspection.pageCount - 1
+          ? 'completed'
+          : 'reading'
+        : 'unread',
     addedAt: new Date().toISOString(),
     lastReadAt: input.lastReadAt,
   };
@@ -50,7 +65,13 @@ async function addToLibrary(input: {
 
 export async function pickAndImportComic(details?: ComicDetails) {
   const selection = await DocumentPicker.getDocumentAsync({
-    type: ['application/zip', 'application/vnd.comicbook+zip', 'application/vnd.rar', 'application/x-rar-compressed', 'application/octet-stream'],
+    type: [
+      'application/zip',
+      'application/vnd.comicbook+zip',
+      'application/vnd.rar',
+      'application/x-rar-compressed',
+      'application/octet-stream',
+    ],
     copyToCacheDirectory: false,
     multiple: false,
   });
@@ -58,7 +79,9 @@ export async function pickAndImportComic(details?: ComicDetails) {
   const asset = selection.assets[0];
   const directory = `${FileSystem.documentDirectory}comics/`;
   await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
-  const extension = asset.name.includes('.') ? asset.name.slice(asset.name.lastIndexOf('.')) : '.cbz';
+  const extension = asset.name.includes('.')
+    ? asset.name.slice(asset.name.lastIndexOf('.'))
+    : '.cbz';
   const destination = `${directory}${makeId('import')}-${safeFileName(details?.title ?? asset.name.replace(/\.[^.]+$/, ''))}${extension}`;
   await FileSystem.copyAsync({ from: asset.uri, to: destination });
   try {
@@ -77,10 +100,16 @@ export async function pickAndImportComic(details?: ComicDetails) {
 }
 
 export async function importCompletedDownload(job: DownloadJob) {
-  const existing = (await libraryRepository.listItems()).find((item) => item.sourceId === job.comicId && item.archiveUri === job.destinationUri);
+  const existing = (await libraryRepository.listItems()).find(
+    (item) =>
+      item.sourceId === job.comicId && item.archiveUri === job.destinationUri,
+  );
   if (existing) return existing;
-  const recentSession = await libraryRepository.getStreamingSessionForComic(job.comicId);
-  const streaming = recentSession?.downloadJobId === job.id ? recentSession : undefined;
+  const recentSession = await libraryRepository.getStreamingSessionForComic(
+    job.comicId,
+  );
+  const streaming =
+    recentSession?.downloadJobId === job.id ? recentSession : undefined;
   return addToLibrary({
     title: job.title,
     archiveUri: job.destinationUri,

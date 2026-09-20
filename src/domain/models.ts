@@ -119,7 +119,12 @@ export type GroupingSuggestion = {
   createdAt: string;
 };
 
-export type DownloadState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+export type DownloadState =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
 
 export type DownloadJob = {
   id: string;

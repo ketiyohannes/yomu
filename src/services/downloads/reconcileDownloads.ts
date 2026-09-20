@@ -24,7 +24,10 @@ async function runReconciliation(): Promise<ReconcileResult> {
         updated = {
           ...job,
           state: 'failed',
-          error: error instanceof Error ? error.message : 'Could not read download status.',
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Could not read download status.',
           updatedAt: new Date().toISOString(),
         };
       }
@@ -35,12 +38,19 @@ async function runReconciliation(): Promise<ReconcileResult> {
       try {
         const before = await libraryRepository.listItems();
         await importCompletedDownload(updated);
-        libraryChanged ||= !before.some((item) => item.sourceId === updated.comicId && item.archiveUri === updated.destinationUri);
+        libraryChanged ||= !before.some(
+          (item) =>
+            item.sourceId === updated.comicId &&
+            item.archiveUri === updated.destinationUri,
+        );
       } catch (error) {
         updated = {
           ...updated,
           state: 'failed',
-          error: error instanceof Error ? error.message : 'Downloaded file is not a valid archive.',
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Downloaded file is not a valid archive.',
           updatedAt: new Date().toISOString(),
         };
         await libraryRepository.saveDownload(updated);

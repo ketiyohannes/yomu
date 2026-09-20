@@ -175,14 +175,20 @@ export function getDatabase() {
           applied_at TEXT NOT NULL
         );
       `);
-      const rows = await db.getAllAsync<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
+      const rows = await db.getAllAsync<{ version: number }>(
+        'SELECT version FROM schema_migrations ORDER BY version',
+      );
       const applied = new Set(rows.map((row) => row.version));
       for (let index = 0; index < MIGRATIONS.length; index += 1) {
         const version = index + 1;
         if (applied.has(version)) continue;
         await db.withTransactionAsync(async () => {
           await db.execAsync(MIGRATIONS[index]);
-          await db.runAsync('INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)', version, new Date().toISOString());
+          await db.runAsync(
+            'INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)',
+            version,
+            new Date().toISOString(),
+          );
         });
       }
       return db;
