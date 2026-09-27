@@ -57,6 +57,7 @@ export default function RootLayout() {
         <Stack.Screen name="source-series/[id]" />
         <Stack.Screen name="series/[id]" />
         <Stack.Screen name="list/[id]" />
+        <Stack.Screen name="list/import" />
         <Stack.Screen
           name="reader/[id]"
           options={{ animation: 'fade', gestureEnabled: false }}

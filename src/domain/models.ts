@@ -60,6 +60,16 @@ export type SourceSeries = Omit<SourceSeriesCandidate, 'issues'> & {
 export type LibraryStatus = 'unread' | 'reading' | 'completed';
 export type EditionType = 'issue' | 'annual' | 'special' | 'collection';
 
+export type ComicFileFormat =
+  | 'cbz'
+  | 'cbr'
+  | '7z'
+  | 'epub'
+  | 'pdf'
+  | 'folder'
+  | 'image'
+  | 'unknown';
+
 export type LibraryItem = {
   id: string;
   sourceId?: string;
@@ -69,6 +79,7 @@ export type LibraryItem = {
   coverUrl?: string;
   localCoverUri?: string;
   archiveUri: string;
+  fileFormat?: ComicFileFormat;
   cacheDirectory?: string;
   issueLabel?: string;
   issueNumber?: number;
@@ -107,6 +118,24 @@ export type ReadingListItem = {
   position: number;
 };
 
+export type ReadingListSourceItem = {
+  listId: string;
+  sourceId: string;
+  sourceUrl: string;
+  title: string;
+  coverUrl?: string;
+  publisher: Publisher;
+  year?: number;
+  issueLabel?: string;
+  issueNumber?: number;
+  editionType: EditionType;
+  position: number;
+};
+
+export type ReadingListEntry =
+  | { kind: 'library'; item: LibraryItem; position: number }
+  | { kind: 'source'; item: ReadingListSourceItem; position: number };
+
 export type GroupingSuggestion = {
   id: string;
   libraryItemId: string;
@@ -134,6 +163,10 @@ export type DownloadJob = {
   sourceUrl: string;
   sourcePageUrl?: string;
   destinationUri: string;
+  fileName?: string;
+  mimeType?: string;
+  detectedFormat?: ComicFileFormat;
+  readable?: boolean;
   coverUrl?: string;
   state: DownloadState;
   progress: number;

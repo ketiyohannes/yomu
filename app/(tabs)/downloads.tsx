@@ -13,13 +13,16 @@ import { router, useFocusEffect } from 'expo-router';
 import type { DownloadJob } from '@/domain/models';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { downloadService } from '@/services/downloads/AndroidDownloadService';
+import { describeDownloadError } from '@/services/downloads/errorMessages';
 import { reconcileDownloads } from '@/services/downloads/reconcileDownloads';
+import { importCompletedDownload } from '@/services/library/importComic';
 import { useAppStore } from '@/state/appStore';
 import { useYomuTheme } from '@/theme/theme';
 import { YomuText } from '@/components/YomuText';
 import { Cover } from '@/components/Cover';
 import { EmptyState } from '@/components/EmptyState';
 import { InkButton } from '@/components/InkButton';
+import { PasswordPrompt } from '@/components/PasswordPrompt';
 
 function fileSize(bytes?: number) {
   if (!bytes || bytes < 0) return 'Size unknown';
@@ -34,6 +37,8 @@ export default function DownloadsScreen() {
   const refreshLibrary = useAppStore((state) => state.refreshLibrary);
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [passwordJob, setPasswordJob] = useState<DownloadJob>();
+  const [passwordBusy, setPasswordBusy] = useState(false);
 
   const reconcile = useCallback(async () => {
     try {
@@ -74,12 +79,62 @@ export default function DownloadsScreen() {
       await libraryRepository.saveDownload(replacement);
       void reconcile();
     } catch (error) {
-      Alert.alert(
-        'Retry failed',
-        error instanceof Error
-          ? error.message
-          : 'Could not restart the download.',
+      const description = describeDownloadError(
+        error,
+        'Could not restart the download.',
       );
+      Alert.alert(
+        description.title,
+        description.message,
+      );
+    }
+  };
+
+  const retryReading = async (job: DownloadJob) => {
+    try {
+      const item = await importCompletedDownload(job);
+      await libraryRepository.saveDownload({
+        ...job,
+        readable: true,
+        detectedFormat: item.fileFormat,
+        error: undefined,
+      });
+      refreshLibrary();
+      await reconcile();
+    } catch (caught) {
+      const message = caught instanceof Error
+        ? caught.message
+        : 'Yomu cannot read this file yet.';
+      await libraryRepository.saveDownload({ ...job, readable: false, error: message });
+      await reconcile();
+      Alert.alert('File saved; unable to open', message);
+    }
+  };
+
+  const openPasswordProtected = async (password: string) => {
+    if (!passwordJob) return;
+    setPasswordBusy(true);
+    try {
+      const item = await importCompletedDownload(passwordJob, password);
+      const updated = {
+        ...passwordJob,
+        readable: true,
+        detectedFormat: item.fileFormat,
+        error: undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      await libraryRepository.saveDownload(updated);
+      setPasswordJob(undefined);
+      refreshLibrary();
+      void reconcile();
+    } catch (caught) {
+      const description = describeDownloadError(
+        caught,
+        'Yomu could not open this password-protected archive.',
+      );
+      Alert.alert(description.title, description.message);
+    } finally {
+      setPasswordBusy(false);
     }
   };
 
@@ -142,24 +197,47 @@ export default function DownloadsScreen() {
             <DownloadRow
               key={job.id}
               job={job}
+              onOpenDetails={
+                job.sourcePageUrl
+                  ? () =>
+                      router.push({
+                        pathname: '/comic/[id]',
+                        params: { id: job.comicId, url: job.sourcePageUrl! },
+                      })
+                  : undefined
+              }
               onCancel={() => void cancel(job)}
               onRetry={() => void retry(job)}
+              onPassword={() => setPasswordJob(job)}
+              onTryReading={() => void retryReading(job)}
             />
           ))}
         </View>
       )}
+      <PasswordPrompt
+        visible={Boolean(passwordJob)}
+        busy={passwordBusy}
+        onCancel={() => setPasswordJob(undefined)}
+        onSubmit={(password) => void openPasswordProtected(password)}
+      />
     </ScrollView>
   );
 }
 
 function DownloadRow({
   job,
+  onOpenDetails,
   onCancel,
   onRetry,
+  onPassword,
+  onTryReading,
 }: {
   job: DownloadJob;
+  onOpenDetails?: () => void;
   onCancel: () => void;
   onRetry: () => void;
+  onPassword: () => void;
+  onTryReading: () => void;
 }) {
   const { colors } = useYomuTheme();
   const active = job.state === 'queued' || job.state === 'running';
@@ -171,8 +249,11 @@ function DownloadRow({
         : job.state === 'cancelled'
           ? 'close'
           : 'arrow-down';
-  const denied =
-    job.state === 'failed' && /403|denied access/i.test(job.error ?? '');
+  const needsAnotherCopy =
+    job.state === 'failed' &&
+    /403|denied access|refused the download|verification|no longer available/i.test(
+      job.error ?? '',
+    );
   return (
     <View
       style={[
@@ -180,21 +261,46 @@ function DownloadRow({
         { backgroundColor: colors.elevated, borderColor: colors.line },
       ]}
     >
-      <Cover uri={job.coverUrl} width={58} />
+      <Pressable
+        disabled={!onOpenDetails}
+        onPress={onOpenDetails}
+        accessibilityLabel={onOpenDetails ? 'Open comic details' : undefined}
+      >
+        <Cover uri={job.coverUrl} width={58} />
+      </Pressable>
       <View style={styles.jobCopy}>
-        <YomuText variant="label" numberOfLines={2}>
-          {job.title}
-        </YomuText>
+        {onOpenDetails ? (
+          <Pressable onPress={onOpenDetails}>
+            <YomuText variant="label" numberOfLines={2}>
+              {job.title}
+            </YomuText>
+          </Pressable>
+        ) : (
+          <YomuText variant="label" numberOfLines={2}>
+            {job.title}
+          </YomuText>
+        )}
+        {onOpenDetails ? (
+          <Pressable onPress={onOpenDetails}>
+            <YomuText variant="caption" style={{ color: colors.moss }}>
+              View comic details →
+            </YomuText>
+          </Pressable>
+        ) : null}
         <YomuText variant="caption" muted>
           {job.state === 'queued'
             ? 'Waiting for Android'
             : job.state === 'running'
               ? `${Math.round(job.progress * 100)}% · ${fileSize(job.bytesDownloaded)}`
               : job.state === 'completed'
-                ? 'Added to library'
+                ? job.readable === false
+                  ? /password|encrypted/i.test(job.error ?? '')
+                    ? 'Downloaded · password required to read'
+                    : 'Downloaded · reader unavailable'
+                  : job.readable ? 'Downloaded · added to library' : 'Downloaded'
                 : (job.error ?? job.state)}
         </YomuText>
-        {denied && job.sourcePageUrl ? (
+        {needsAnotherCopy && job.sourcePageUrl ? (
           <Pressable
             onPress={() =>
               router.push({
@@ -207,6 +313,27 @@ function DownloadRow({
               Choose another copy →
             </YomuText>
           </Pressable>
+        ) : null}
+        {job.state === 'completed' &&
+        job.readable === false &&
+        /password|encrypted/i.test(job.error ?? '') ? (
+          <Pressable onPress={onPassword}>
+            <YomuText variant="caption" style={{ color: colors.moss }}>
+              Enter archive password →
+            </YomuText>
+          </Pressable>
+        ) : null}
+        {job.state === 'completed' && job.readable === false ? (
+          <>
+            <YomuText variant="caption" muted>
+              Your file is saved on this device. {job.error}
+            </YomuText>
+            <Pressable onPress={onTryReading} style={{ minHeight: 44, justifyContent: 'center' }}>
+              <YomuText variant="caption" style={{ color: colors.moss }}>
+                Try opening saved file →
+              </YomuText>
+            </Pressable>
+          </>
         ) : null}
         {active ? (
           <View style={[styles.track, { backgroundColor: colors.surface }]}>
@@ -227,7 +354,9 @@ function DownloadRow({
           styles.stateIcon,
           {
             backgroundColor:
-              job.state === 'failed' ? `${colors.danger}20` : colors.mossSoft,
+              job.state === 'failed'
+                ? `${colors.danger}20`
+                : colors.mossSoft,
           },
         ]}
       >
@@ -246,7 +375,7 @@ function DownloadRow({
           />
         </Pressable>
       ) : job.state === 'failed' || job.state === 'cancelled' ? (
-        denied ? null : (
+        needsAnotherCopy ? null : (
           <Pressable onPress={onRetry} style={styles.action}>
             <Ionicons name="refresh" size={19} color={colors.ink} />
           </Pressable>

@@ -29,6 +29,7 @@ import { remoteCbzService } from '@/services/archives/RemoteCbzService';
 import { reconcileDownloads } from '@/services/downloads/reconcileDownloads';
 import { fonts } from '@/theme/theme';
 import { YomuText } from '@/components/YomuText';
+import { PasswordPrompt } from '@/components/PasswordPrompt';
 
 type PageValue = string | null;
 
@@ -51,6 +52,9 @@ export default function ReaderScreen() {
   const [current, setCurrent] = useState(0);
   const [controls, setControls] = useState(true);
   const [error, setError] = useState<string>();
+  const [passwordPrompt, setPasswordPrompt] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordRetry, setPasswordRetry] = useState<LibraryItem>();
   const [jumping, setJumping] = useState(false);
   const [jumpValue, setJumpValue] = useState('');
 
@@ -103,6 +107,42 @@ export default function ReaderScreen() {
       if (pageIndex > 0) void ensureRemotePage(remote, pageIndex - 1);
     },
     [ensureRemotePage],
+  );
+
+  const prepareLocal = useCallback(
+    async (libraryItem: LibraryItem, password?: string) => {
+      setError(undefined);
+      setPasswordBusy(Boolean(password));
+      try {
+        const prepared = await archiveService.prepare(
+          libraryItem.archiveUri,
+          libraryItem.id,
+          password,
+        );
+        setPages(prepared);
+        await libraryRepository.updateProgress(
+          libraryItem.id,
+          libraryItem.currentPage,
+          prepared.length,
+        );
+        setPasswordPrompt(false);
+        setPasswordRetry(undefined);
+      } catch (caught) {
+        const message =
+          caught instanceof Error
+            ? caught.message
+            : 'The archive could not be opened.';
+        if (/password|encrypted/i.test(message)) {
+          setPasswordRetry(libraryItem);
+          setPasswordPrompt(true);
+        } else {
+          setError(message);
+        }
+      } finally {
+        setPasswordBusy(false);
+      }
+    },
+    [],
   );
 
   useEffect(() => {
@@ -174,32 +214,13 @@ export default function ReaderScreen() {
         setItem(libraryItem);
         currentPageRef.current = libraryItem.currentPage;
         setCurrent(Math.max(0, libraryItem.currentPage));
-        try {
-          const prepared = await archiveService.prepare(
-            libraryItem.archiveUri,
-            libraryItem.id,
-          );
-          if (!active) return;
-          setPages(prepared);
-          await libraryRepository.updateProgress(
-            libraryItem.id,
-            libraryItem.currentPage,
-            prepared.length,
-          );
-        } catch (caught) {
-          if (active)
-            setError(
-              caught instanceof Error
-                ? caught.message
-                : 'The archive could not be opened.',
-            );
-        }
+        await prepareLocal(libraryItem);
       });
     }
     return () => {
       active = false;
     };
-  }, [id, prefetch, streaming]);
+  }, [id, prefetch, prepareLocal, streaming]);
 
   useEffect(() => {
     if (!streaming || !session?.downloadJobId) return;
@@ -470,6 +491,14 @@ export default function ReaderScreen() {
           </Pressable>
         </View>
       </Modal>
+      <PasswordPrompt
+        visible={passwordPrompt}
+        busy={passwordBusy}
+        onCancel={() => setPasswordPrompt(false)}
+        onSubmit={(password) => {
+          if (passwordRetry) void prepareLocal(passwordRetry, password);
+        }}
+      />
     </View>
   );
 }

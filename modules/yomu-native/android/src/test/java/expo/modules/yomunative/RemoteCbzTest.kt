@@ -53,6 +53,35 @@ class RemoteCbzTest {
   }
 
   @Test
+  fun probeAcceptsAnyFileFormatIncludingExtensionlessAndHtmlAttachments() {
+    val files = listOf(
+      "book.pdf" to "application/pdf",
+      "book.epub" to "application/epub+zip",
+      "book.7z" to "application/x-7z-compressed",
+      "book.part02.rar" to "application/vnd.rar",
+      "book.unrecognized" to "application/x-custom",
+      "metadata.json" to "application/json",
+      "book.html" to "text/html",
+    )
+    val fileServer = MockWebServer()
+    fileServer.start()
+    try {
+      for ((name, mime) in files) {
+        fileServer.enqueue(MockResponse().setResponseCode(200)
+          .addHeader("Content-Type", mime)
+          .addHeader("Content-Disposition", "attachment; filename=\"$name\"")
+          .setBody("any bytes"))
+        val result = module.probeDownload(fileServer.url("/file?id=123").toString())
+        assertEquals(name, result.suggestedFileName)
+        assertEquals(mime, result.mimeType)
+        assertEquals(false, result.rangeSupported)
+      }
+    } finally {
+      fileServer.shutdown()
+    }
+  }
+
+  @Test
   fun probeExplainsForbiddenAndRejectsWebPages() {
     val forbidden = runCatching { module.probeDownload(server.url("/forbidden.cbz").toString()) }.exceptionOrNull()
     assertTrue(forbidden?.message?.contains("403") == true)
