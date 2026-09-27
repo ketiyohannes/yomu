@@ -19,16 +19,38 @@ import { sourceSeriesCandidateFromDetails } from '@/domain/sourceSeries';
 import { makeId } from '@/data/id';
 import { getComicsSource } from '@/services/getComics/GetComicsSource';
 import { downloadService } from '@/services/downloads/AndroidDownloadService';
+import { describeDownloadError } from '@/services/downloads/errorMessages';
 import { findExistingCopy } from '@/services/downloads/existingCopy';
 import { remoteCbzService } from '@/services/archives/RemoteCbzService';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
-import { pickAndImportComic } from '@/services/library/importComic';
+import {
+  ArchivePasswordRequiredError,
+  pickAndImportComic,
+} from '@/services/library/importComic';
 import { useAppStore } from '@/state/appStore';
 import { useYomuTheme } from '@/theme/theme';
 import { Cover } from '@/components/Cover';
+import { ExternalHostBrowser } from '@/components/ExternalHostBrowser';
 import { HostChallenge } from '@/components/HostChallenge';
 import { InkButton } from '@/components/InkButton';
 import { YomuText } from '@/components/YomuText';
+import { PasswordPrompt } from '@/components/PasswordPrompt';
+
+function downloadFileName(
+  suggested: string | undefined,
+  mimeType: string | undefined,
+  title: string,
+) {
+  if (suggested?.trim()) return suggested.trim();
+  const extension =
+    mimeType?.includes('pdf') ? 'pdf' :
+    mimeType?.includes('7z') ? '7z' :
+    mimeType?.includes('epub') ? 'epub' :
+    mimeType?.includes('rar') ? 'cbr' :
+    mimeType?.includes('zip') ? 'cbz' :
+    'download';
+  return `${title}.${extension}`;
+}
 
 function HeaderButton({
   icon,
@@ -63,6 +85,10 @@ export default function ComicDetailsScreen() {
     option: DownloadOption;
     action: 'download' | 'read';
   }>();
+  const [externalHost, setExternalHost] = useState<DownloadOption>();
+  const [passwordImport, setPasswordImport] =
+    useState<ArchivePasswordRequiredError>();
+  const [passwordImportBusy, setPasswordImportBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -131,12 +157,6 @@ export default function ComicDetailsScreen() {
 
   const chooseOption = async (option: DownloadOption) => {
     if (!details) return;
-    if (option.kind === 'external') {
-      await WebBrowser.openBrowserAsync(option.url, {
-        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FORM_SHEET,
-      });
-      return;
-    }
     setBusy(option.id);
     try {
       const existing = await findExistingCopy(details.id, option.url);
@@ -147,7 +167,7 @@ export default function ComicDetailsScreen() {
         });
         return;
       }
-      if (existing.activeJob) {
+      if (existing.activeJob || existing.completedJob) {
         router.replace('/downloads');
         return;
       }
@@ -160,30 +180,35 @@ export default function ComicDetailsScreen() {
         });
         return;
       }
-      const extension = /\.cbr(?:$|[?#])/i.test(probe.resolvedUrl)
-        ? 'cbr'
-        : 'cbz';
       const job = await downloadService.enqueue({
         comicId: details.id,
         title: details.title,
         sourceUrl: option.url,
         requestUrl: probe.resolvedUrl,
         sourcePageUrl: details.sourceUrl,
-        fileName: `${details.title}.${extension}`,
+        fileName: downloadFileName(
+          probe.suggestedFileName,
+          probe.mimeType,
+          details.title,
+        ),
+        mimeType: probe.mimeType,
         coverUrl: details.coverUrl,
         wifiOnly,
       });
       await libraryRepository.saveDownload(job);
       router.replace('/downloads');
     } catch (caught) {
-      const message =
-        caught instanceof Error ? caught.message : 'Please try another link.';
+      if (option.kind === 'external') {
+        setExternalHost(option);
+        return;
+      }
+      const description = describeDownloadError(caught, 'Please try another link.');
       Alert.alert(
-        'Download could not start',
-        message,
-        /403|denied access/i.test(message)
+        description.title,
+        description.message,
+        description.kind === 'forbidden' || description.kind === 'verification'
           ? [
-              { text: 'Try another copy', style: 'cancel' },
+              { text: 'Choose another copy', style: 'cancel' },
               {
                 text: 'Open GetComics',
                 onPress: () =>
@@ -195,6 +220,39 @@ export default function ComicDetailsScreen() {
     } finally {
       setBusy(undefined);
     }
+  };
+
+  const downloadExternal = async (downloadUrl: string) => {
+    if (!details || !externalHost) return;
+    const probe = await downloadService.probe(downloadUrl);
+    if (probe.challengeRequired) {
+      const option = externalHost;
+      setExternalHost(undefined);
+      setChallenge({
+        hostUrl: `${new URL(probe.resolvedUrl).origin}/`,
+        option,
+        action: 'download',
+      });
+      return;
+    }
+    const job = await downloadService.enqueue({
+      comicId: details.id,
+      title: details.title,
+      sourceUrl: externalHost.url,
+      requestUrl: probe.resolvedUrl,
+      sourcePageUrl: details.sourceUrl,
+      fileName: downloadFileName(
+        probe.suggestedFileName,
+        probe.mimeType,
+        details.title,
+      ),
+      mimeType: probe.mimeType,
+      coverUrl: details.coverUrl,
+      wifiOnly,
+    });
+    await libraryRepository.saveDownload(job);
+    setExternalHost(undefined);
+    router.replace('/downloads');
   };
 
   const readNow = async (option: DownloadOption) => {
@@ -209,6 +267,10 @@ export default function ComicDetailsScreen() {
           pathname: '/reader/[id]',
           params: { id: existing.item.id },
         });
+        return;
+      }
+      if (existing.completedJob) {
+        router.replace('/downloads');
         return;
       }
       if (existing.session) {
@@ -227,9 +289,10 @@ export default function ComicDetailsScreen() {
         });
         return;
       }
-      if (/\.cbr(?:$|[?#])/i.test(probe.resolvedUrl)) {
+      const remoteFormatHint = `${probe.resolvedUrl} ${probe.suggestedFileName ?? ''} ${probe.mimeType ?? ''}`;
+      if (/\.(?:cbr|rar|7z|pdf|epub)(?:$|[?#\s])/i.test(remoteFormatHint)) {
         throw new Error(
-          'This copy is a CBR archive. Read now supports CBZ copies; download this copy first or choose another host.',
+          'Read now works page by page only with CBZ/ZIP copies. Download this copy first, then Yomu can prepare supported PDF, EPUB, 7z, CBR, or image files offline.',
         );
       }
       if (!probe.rangeSupported) {
@@ -250,7 +313,12 @@ export default function ComicDetailsScreen() {
           sourceUrl: option.url,
           requestUrl: probe.resolvedUrl,
           sourcePageUrl: details.sourceUrl,
-          fileName: `${details.title}.cbz`,
+          fileName: downloadFileName(
+            probe.suggestedFileName,
+            probe.mimeType,
+            details.title,
+          ),
+          mimeType: probe.mimeType,
           coverUrl: details.coverUrl,
           wifiOnly,
         }));
@@ -276,14 +344,14 @@ export default function ComicDetailsScreen() {
       });
     } catch (caught) {
       await remoteCbzService.clear(sessionId).catch(() => undefined);
-      const message =
-        caught instanceof Error
-          ? caught.message
-          : 'This copy cannot be opened before it finishes downloading.';
+      const description = describeDownloadError(
+        caught,
+        'This copy cannot be opened before it finishes downloading.',
+      );
       if (downloadStarted) {
         Alert.alert(
           'Read now unavailable',
-          `${message}\n\nThe full download is still continuing.`,
+          `${description.message}\n\nThe full download is still continuing.`,
           [
             {
               text: 'View downloads',
@@ -294,11 +362,11 @@ export default function ComicDetailsScreen() {
         );
       } else {
         Alert.alert(
-          'Read now unavailable',
-          message,
-          /403|denied access/i.test(message)
+          description.title,
+          description.message,
+          description.kind === 'forbidden' || description.kind === 'verification'
             ? [
-                { text: 'Try another copy', style: 'cancel' },
+                { text: 'Choose another copy', style: 'cancel' },
                 {
                   text: 'Open GetComics',
                   onPress: () =>
@@ -335,11 +403,17 @@ export default function ComicDetailsScreen() {
         );
       }
     } catch (caught) {
+      if (caught instanceof ArchivePasswordRequiredError) {
+        setPasswordImport(caught);
+        return;
+      }
+      const description = describeDownloadError(
+        caught,
+        'The archive could not be read.',
+      );
       Alert.alert(
-        'Could not import file',
-        caught instanceof Error
-          ? caught.message
-          : 'The archive could not be read.',
+        description.title,
+        description.message,
       );
     }
   };
@@ -457,6 +531,14 @@ export default function ComicDetailsScreen() {
           <YomuText variant="title" style={{ fontSize: 21 }}>
             Choose a copy
           </YomuText>
+          {details.downloadOptions.some((option) =>
+            /(?:part|volume)\s*\d+/i.test(option.label),
+          ) ? (
+            <YomuText variant="caption" muted>
+              This issue has multiple archive volumes. Start every part below;
+              Yomu will combine the original filenames when the set is complete.
+            </YomuText>
+          ) : null}
           {details.downloadOptions.length ? (
             details.downloadOptions.map((option) =>
               option.kind === 'direct' ? (
@@ -571,7 +653,7 @@ export default function ComicDetailsScreen() {
                     <YomuText variant="caption" muted>
                       {option.host}
                       {option.sizeLabel ? ` · ${option.sizeLabel}` : ''} · Opens
-                      in browser
+                      in Yomu
                     </YomuText>
                   </View>
                   <Ionicons
@@ -593,7 +675,7 @@ export default function ComicDetailsScreen() {
           <View style={styles.importCopy}>
             <YomuText variant="label">Already have the file?</YomuText>
             <YomuText variant="caption" muted>
-              Import a CBZ or CBR and keep it associated with this issue.
+              Import an archive, PDF, EPUB, 7z, or image file. Select all RAR volumes together for multipart comics.
             </YomuText>
           </View>
           <InkButton
@@ -620,6 +702,37 @@ export default function ComicDetailsScreen() {
           }}
         />
       ) : null}
+      {externalHost && details ? (
+        <ExternalHostBrowser
+          url={externalHost.url}
+          title={details.title}
+          onClose={() => setExternalHost(undefined)}
+          onDownload={downloadExternal}
+        />
+      ) : null}
+      <PasswordPrompt
+        visible={Boolean(passwordImport)}
+        busy={passwordImportBusy}
+        onCancel={() => setPasswordImport(undefined)}
+        onSubmit={async (password) => {
+          if (!passwordImport) return;
+          setPasswordImportBusy(true);
+          try {
+            await passwordImport.retry(password);
+            setPasswordImport(undefined);
+            refreshLibrary();
+            Alert.alert('Added to your library', 'The protected archive is ready to read.');
+          } catch (retryError) {
+            const description = describeDownloadError(
+              retryError,
+              'The archive password did not open this file.',
+            );
+            Alert.alert(description.title, description.message);
+          } finally {
+            setPasswordImportBusy(false);
+          }
+        }}
+      />
     </>
   );
 }

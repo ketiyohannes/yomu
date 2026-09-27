@@ -1,12 +1,15 @@
 import type {
   ComicDetails,
   ComicSummary,
+  ComicFileFormat,
   DownloadJob,
   DownloadOption,
   GroupingSuggestion,
   LibraryItem,
   PageResult,
   ReadingList,
+  ReadingListEntry,
+  ReadingListSourceItem,
   Series,
   SourceSeries,
   SourceSeriesCandidate,
@@ -35,7 +38,8 @@ export interface DownloadService {
     sourceUrl: string;
     requestUrl?: string;
     sourcePageUrl?: string;
-    fileName: string;
+    fileName?: string;
+    mimeType?: string;
     coverUrl?: string;
     wifiOnly?: boolean;
   }): Promise<DownloadJob>;
@@ -47,8 +51,18 @@ export interface DownloadService {
 export interface ArchiveService {
   inspect(
     archiveUri: string,
-  ): Promise<{ pageCount: number; format: 'cbz' | 'cbr'; valid: boolean }>;
-  prepare(archiveUri: string, itemId: string): Promise<string[]>;
+    password?: string,
+  ): Promise<{
+    pageCount: number;
+    format: ComicFileFormat;
+    valid: boolean;
+    reason?: string;
+  }>;
+  prepare(
+    archiveUri: string,
+    itemId: string,
+    password?: string,
+  ): Promise<string[]>;
   clear(itemId: string): Promise<void>;
 }
 
@@ -98,7 +112,12 @@ export interface LibraryRepository {
   listReadingLists(): Promise<ReadingList[]>;
   getReadingList(
     id: string,
-  ): Promise<{ list: ReadingList; items: LibraryItem[] } | null>;
+  ): Promise<{
+    list: ReadingList;
+    items: LibraryItem[];
+    sourceItems: ReadingListSourceItem[];
+    entries: ReadingListEntry[];
+  } | null>;
   createReadingList(name: string, description?: string): Promise<ReadingList>;
   updateReadingList(
     id: string,
@@ -106,6 +125,18 @@ export interface LibraryRepository {
     description?: string,
   ): Promise<void>;
   setReadingListItems(listId: string, itemIds: string[]): Promise<void>;
+  addReadingListItem(listId: string, itemId: string): Promise<void>;
+  addReadingListSourceItem(
+    listId: string,
+    comic: ComicSummary,
+  ): Promise<void>;
+  setReadingListEntries(
+    listId: string,
+    entries: Array<
+      { kind: 'library'; id: string } | { kind: 'source'; id: string }
+    >,
+  ): Promise<void>;
+  removeReadingListSourceItem(listId: string, sourceId: string): Promise<void>;
   deleteSeries(id: string): Promise<void>;
   deleteReadingList(id: string): Promise<void>;
   listDownloads(): Promise<DownloadJob[]>;

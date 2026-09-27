@@ -1,6 +1,9 @@
 package expo.modules.yomunative
 
 import android.app.DownloadManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -8,7 +11,16 @@ import android.net.Uri
 import android.os.Environment
 import android.webkit.CookieManager
 import android.webkit.WebSettings
-import com.github.junrar.Archive
+import android.webkit.WebView
+import android.view.View
+import android.view.ViewGroup
+import expo.modules.kotlin.functions.Queues
+import org.json.JSONObject
+import be.stef.rar.Unrar5j
+import be.stef.rar4.Rar4Extractor
+import be.stef.rar5.Rar5Extractor
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
@@ -17,6 +29,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.URLDecoder
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.Charset
@@ -26,6 +39,7 @@ import java.util.zip.CRC32
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
 import java.util.zip.ZipInputStream
+import android.os.ParcelFileDescriptor
 
 class YomuNativeModule : Module() {
   private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "avif")
@@ -58,6 +72,8 @@ class YomuNativeModule : Module() {
     val resolvedUrl: String,
     val rangeSupported: Boolean,
     val challengeRequired: Boolean = false,
+    val suggestedFileName: String? = null,
+    val mimeType: String? = null,
   )
 
   override fun definition() = ModuleDefinition {
@@ -69,8 +85,22 @@ class YomuNativeModule : Module() {
         "resolvedUrl" to result.resolvedUrl,
         "rangeSupported" to result.rangeSupported,
         "challengeRequired" to result.challengeRequired,
+        "suggestedFileName" to result.suggestedFileName,
+        "mimeType" to result.mimeType,
       )
     }
+
+    AsyncFunction("captureBrowserDownloads") { viewTag: Int ->
+      val root = appContext.findView<View>(viewTag)
+      val browser = findBrowser(root) ?: throw IllegalStateException("The file host browser is not ready")
+      browser.setDownloadListener { url, _, _, _, _ ->
+        val payload = JSONObject().put("downloadUrl", url).toString()
+        browser.evaluateJavascript(
+          "window.ReactNativeWebView.postMessage(" + JSONObject.quote("yomu-download|" + payload) + ");",
+          null,
+        )
+      }
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("hasChallengeClearance") { url: String ->
       browserCookies(url)?.split(';')?.any { it.trim().startsWith("cf_clearance=") } == true
@@ -130,18 +160,44 @@ class YomuNativeModule : Module() {
       manager.remove(rawId.toLong())
     }
 
-    AsyncFunction("inspectArchive") { archiveUri: String ->
+    AsyncFunction("inspectArchive") { archiveUri: String, password: String? ->
       val file = localFileFor(Uri.parse(archiveUri))
       val format = archiveFormat(file)
-      val count = when (format) {
-        "cbz" -> countZipImages(file)
-        "cbr" -> countRarImages(file)
-        else -> 0
+      val cleanPassword = password?.takeIf { it.isNotEmpty() }
+      if (format == "cbr" && cleanPassword == null && Unrar5j.isEncrypted(file.absolutePath)) {
+        return@AsyncFunction mapOf(
+          "pageCount" to 0,
+          "format" to format,
+          "valid" to false,
+          "reason" to "This archive is password protected. Enter its password to open it.",
+        )
+      }
+      val count = try {
+        when (format) {
+          "cbz" -> countZipImages(file)
+          "cbr" -> countRarImages(file, cleanPassword)
+          "7z" -> countSevenZipImages(file, cleanPassword)
+          "epub" -> countZipImages(file)
+          "pdf" -> countPdfPages(file)
+          "folder" -> countFolderImages(file)
+          "image" -> 1
+          else -> 0
+        }
+      } catch (error: Exception) {
+        if (format == "7z" && Regex("password|encrypted", RegexOption.IGNORE_CASE).containsMatchIn(error.message.orEmpty())) {
+          return@AsyncFunction mapOf(
+            "pageCount" to 0,
+            "format" to format,
+            "valid" to false,
+            "reason" to "This archive is password protected. Enter its password to open it.",
+          )
+        }
+        throw error
       }
       mapOf("pageCount" to count, "format" to format, "valid" to (count > 0))
     }
 
-    AsyncFunction("prepareArchive") { archiveUri: String, itemId: String ->
+    AsyncFunction("prepareArchive") { archiveUri: String, itemId: String, password: String? ->
       val archive = localFileFor(Uri.parse(archiveUri))
       val destination = File(requireContext().cacheDir, "yomu-pages/${safeFileName(itemId)}")
       synchronized(archiveCacheLock) {
@@ -156,8 +212,13 @@ class YomuNativeModule : Module() {
         try {
           val pages = when (archiveFormat(archive)) {
             "cbz" -> extractZip(archive, destination)
-            "cbr" -> extractRar(archive, destination)
-            else -> throw IllegalArgumentException("Yomu supports CBZ/ZIP and CBR/RAR files")
+            "cbr" -> extractRar(archive, destination, password?.takeIf { it.isNotEmpty() })
+            "7z" -> extractSevenZip(archive, destination, password?.takeIf { it.isNotEmpty() })
+            "epub" -> extractZip(archive, destination)
+            "pdf" -> renderPdf(archive, destination)
+            "folder" -> extractFolder(archive, destination)
+            "image" -> extractImage(archive, destination)
+            else -> throw IllegalArgumentException("This file is not a supported comic format")
           }
           if (pages.isEmpty()) throw IllegalArgumentException("Archive contains no readable pages")
           marker.writeText(signature)
@@ -194,6 +255,16 @@ class YomuNativeModule : Module() {
     }
   }
 
+  private fun findBrowser(view: View?): WebView? {
+    if (view is WebView) return view
+    if (view is ViewGroup) {
+      for (index in 0 until view.childCount) {
+        findBrowser(view.getChildAt(index))?.let { return it }
+      }
+    }
+    return null
+  }
+
   private val downloadUserAgent = "Yomu/0.1 (Android comic reader)"
 
   private fun requestUserAgent(): String = runCatching {
@@ -207,6 +278,17 @@ class YomuNativeModule : Module() {
   private fun addBrowserSessionHeaders(connection: HttpURLConnection, url: URL) {
     connection.setRequestProperty("User-Agent", requestUserAgent())
     browserCookies(url.toString())?.let { connection.setRequestProperty("Cookie", it) }
+  }
+
+  private fun suggestedFileName(connection: HttpURLConnection, url: URL): String? {
+    val disposition = connection.getHeaderField("Content-Disposition").orEmpty()
+    val encoded = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE)
+      .find(disposition)?.groupValues?.getOrNull(1)
+    val plain = Regex("filename\\s*=\\s*\\\"?([^\\\";]+)", RegexOption.IGNORE_CASE)
+      .find(disposition)?.groupValues?.getOrNull(1)
+    val fromHeader = encoded?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: plain
+    val fromUrl = url.path.substringAfterLast('/').takeIf { it.isNotBlank() }
+    return (fromHeader ?: fromUrl)?.trim()?.let { safeFileName(it) }?.takeIf { it.isNotBlank() }
   }
 
   internal fun probeDownload(rawUrl: String): DownloadProbe {
@@ -243,10 +325,17 @@ class YomuNativeModule : Module() {
           throw IllegalStateException("The file server returned HTTP $status. Try another copy.")
         }
         val contentType = connection.contentType.orEmpty().lowercase(Locale.ROOT)
-        if (contentType.contains("text/html") || contentType.contains("application/json")) {
-          throw IllegalStateException("This link returned a web page instead of a comic archive. Try another copy.")
+        val attachment = connection.getHeaderField("Content-Disposition")
+          .orEmpty().trim().startsWith("attachment", ignoreCase = true)
+        if ((contentType.contains("text/html") || contentType.contains("application/xhtml+xml")) && !attachment) {
+          throw IllegalStateException("This link returned a web page instead of a downloadable file. Open the host and use its download button.")
         }
-        return DownloadProbe(currentUrl.toString(), status == HttpURLConnection.HTTP_PARTIAL)
+        return DownloadProbe(
+          currentUrl.toString(),
+          status == HttpURLConnection.HTTP_PARTIAL,
+          suggestedFileName = suggestedFileName(connection, currentUrl),
+          mimeType = contentType.substringBefore(';').trim().ifBlank { null },
+        )
       } finally {
         connection.disconnect()
       }
@@ -270,17 +359,44 @@ class YomuNativeModule : Module() {
   }
 
   private fun archiveFormat(file: File): String {
+    if (file.isDirectory) return "folder"
+    val extension = file.extension.lowercase(Locale.US)
+    if (imageExtensions.contains(extension)) return "image"
     FileInputStream(file).use { input ->
       val signature = ByteArray(8)
       input.read(signature)
-      if (signature[0] == 'P'.code.toByte() && signature[1] == 'K'.code.toByte()) return "cbz"
+      if (signature[0] == 'P'.code.toByte() && signature[1] == 'K'.code.toByte()) {
+        return if (extension == "epub" || isEpubZip(file)) "epub" else "cbz"
+      }
       if (signature.take(4).toByteArray().contentEquals(byteArrayOf(0x52, 0x61, 0x72, 0x21))) return "cbr"
+      if (signature.take(4).toByteArray().contentEquals(byteArrayOf(0x25, 0x50, 0x44, 0x46))) return "pdf"
+      if (signature.take(6).toByteArray().contentEquals(byteArrayOf(0x37, 0x7a, 0xbc.toByte(), 0xaf.toByte(), 0x27, 0x1c))) return "7z"
     }
-    val ext = file.extension.lowercase(Locale.US)
-    return if (ext == "zip" || ext == "cbz") "cbz" else if (ext == "rar" || ext == "cbr") "cbr" else "unknown"
+    return when (extension) {
+      "zip", "cbz" -> "cbz"
+      "rar", "cbr" -> "cbr"
+      "7z" -> "7z"
+      "epub" -> "epub"
+      "pdf" -> "pdf"
+      else -> "unknown"
+    }
   }
 
   private fun isImage(name: String): Boolean = imageExtensions.contains(name.substringAfterLast('.', "").lowercase(Locale.US))
+
+  private fun isEpubZip(file: File): Boolean {
+    return runCatching {
+      ZipInputStream(FileInputStream(file)).use { zip ->
+        while (true) {
+          val entry = zip.nextEntry ?: break
+          if (entry.name == "mimetype") {
+            return@use zip.readBytes().toString(Charsets.UTF_8).trim() == "application/epub+zip"
+          }
+        }
+        false
+      }
+    }.getOrDefault(false)
+  }
 
   private fun countZipImages(file: File): Int {
     var count = 0
@@ -294,9 +410,38 @@ class YomuNativeModule : Module() {
     return count
   }
 
-  private fun countRarImages(file: File): Int = Archive(file).use { archive ->
-    archive.fileHeaders.count { !it.isDirectory && isImage(it.fileNameString) }.also {
-      if (it > maxEntries) throw IllegalArgumentException("Archive contains too many pages")
+  private fun countRarImages(file: File, password: String? = null): Int {
+    val temporary = File.createTempFile("yomu-rar-inspect-", "", requireContext().cacheDir)
+    temporary.delete()
+    temporary.mkdirs()
+    try {
+      return extractRar(file, temporary, password).size
+    } finally {
+      temporary.deleteRecursively()
+    }
+  }
+
+  private fun countFolderImages(folder: File): Int {
+    val pages = folder.walkTopDown().filter { it.isFile && isImage(it.name) }.toList()
+    if (pages.size > maxEntries) throw IllegalArgumentException("Folder contains too many pages")
+    return pages.size
+  }
+
+  private fun countSevenZipImages(file: File, password: String? = null): Int {
+    var count = 0
+    openSevenZip(file, password).use { archive ->
+      while (true) {
+        val entry = archive.nextEntry ?: break
+        if (!entry.isDirectory && isImage(entry.name)) count++
+        if (count > maxEntries) throw IllegalArgumentException("Archive contains too many pages")
+      }
+    }
+    return count
+  }
+
+  private fun countPdfPages(file: File): Int {
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+      PdfRenderer(descriptor).use { renderer -> return renderer.pageCount }
     }
   }
 
@@ -334,21 +479,116 @@ class YomuNativeModule : Module() {
     return pages
   }
 
-  private fun extractRar(file: File, destination: File): List<File> {
+  private fun extractFolder(folder: File, destination: File): List<File> {
+    val pages = folder.walkTopDown().filter { it.isFile && isImage(it.name) }.toList()
+    if (pages.size > maxEntries) throw IllegalArgumentException("Folder contains too many pages")
+    var total = 0L
+    return pages.mapIndexed { index, source ->
+      total += source.length()
+      if (total > maxExtractedBytes) throw IllegalArgumentException("Folder is too large to read safely")
+      val output = File(destination, "%05d-%s".format(Locale.US, index, safeFileName(source.name)))
+      output.parentFile?.mkdirs()
+      FileInputStream(source).use { input -> FileOutputStream(output).use { input.copyTo(it) } }
+      output
+    }
+  }
+
+  private fun extractImage(image: File, destination: File): List<File> {
+    val output = File(destination, "00000-${safeFileName(image.name)}")
+    FileInputStream(image).use { input -> FileOutputStream(output).use { input.copyTo(it) } }
+    return listOf(output)
+  }
+
+  private fun extractSevenZip(file: File, destination: File, password: String? = null): List<File> {
     val pages = mutableListOf<File>()
     var total = 0L
-    Archive(file).use { archive ->
-      for (header in archive.fileHeaders) {
-        if (header.isDirectory || !isImage(header.fileNameString)) continue
+    openSevenZip(file, password).use { archive ->
+      while (true) {
+        val entry = archive.nextEntry ?: break
+        if (entry.isDirectory || !isImage(entry.name)) continue
         if (pages.size >= maxEntries) throw IllegalArgumentException("Archive contains too many pages")
-        total += header.fullUnpackSize
-        if (total > maxExtractedBytes) throw IllegalArgumentException("Archive is too large to extract safely")
-        val output = safeOutput(destination, header.fileNameString)
+        validateArchivePath(entry.name.replace('\\', '/'))
+        val output = safeOutput(destination, entry.name)
         output.parentFile?.mkdirs()
-        FileOutputStream(output).use { archive.extractFile(header, it) }
+        FileOutputStream(output).use { stream ->
+          val buffer = ByteArray(64 * 1024)
+          while (true) {
+            val read = archive.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxExtractedBytes) throw IllegalArgumentException("Archive is too large to extract safely")
+            stream.write(buffer, 0, read)
+          }
+        }
         pages.add(output)
       }
     }
+    return pages
+  }
+
+  private fun openSevenZip(file: File, password: String?): SevenZFile {
+    return if (password.isNullOrEmpty()) SevenZFile(file) else SevenZFile(file, password.toCharArray())
+  }
+
+  private fun renderPdf(file: File, destination: File): List<File> {
+    val pages = mutableListOf<File>()
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+      PdfRenderer(descriptor).use { renderer ->
+        if (renderer.pageCount > maxEntries) throw IllegalArgumentException("PDF contains too many pages")
+        for (index in 0 until renderer.pageCount) {
+          renderer.openPage(index).use { page ->
+            val scale = minOf(1f, 2048f / maxOf(page.width, page.height).toFloat())
+            val width = (page.width * scale).toInt().coerceAtLeast(1)
+            val height = (page.height * scale).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            val output = File(destination, "%05d.png".format(Locale.US, index))
+            FileOutputStream(output).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            pages.add(output)
+          }
+        }
+      }
+    }
+    return pages
+  }
+
+  private fun extractRar(file: File, destination: File, password: String? = null): List<File> {
+    if (password == null && Unrar5j.isEncrypted(file.absolutePath)) {
+      throw IllegalArgumentException("This archive is password protected. Enter its password to open it.")
+    }
+    destination.mkdirs()
+    Rar4Extractor.showProgress = false
+    Rar5Extractor.showProgress = false
+    val result = try {
+      Unrar5j.extract(file.absolutePath, destination.absolutePath, null, password)
+    } catch (error: Exception) {
+      throw IllegalArgumentException(
+        "Could not read this RAR archive. The password may be incorrect or another volume may be missing.",
+        error,
+      )
+    }
+    val failedImages = result.failedFiles.count { isImage(it) }
+    if (failedImages > 0) {
+      throw IllegalArgumentException("Could not read this RAR archive. The password may be incorrect or another volume may be missing.")
+    }
+    val pages = destination.walkTopDown().filter { it.isFile && isImage(it.name) }.toList()
+    if (pages.size > maxEntries) throw IllegalArgumentException("Archive contains too many pages")
+    var total = 0L
+    for (page in pages) {
+      if (!page.canonicalPath.startsWith(destination.canonicalPath + File.separator)) {
+        throw IllegalArgumentException("Archive contains an unsafe path")
+      }
+      total += page.length()
+      if (total > maxExtractedBytes) throw IllegalArgumentException("Archive is too large to extract safely")
+    }
+    if (pages.isEmpty()) {
+      throw IllegalArgumentException("Could not read this RAR archive. The password may be incorrect or another volume may be missing.")
+    }
+    destination.walkTopDown()
+      .filter { it.isFile && !isImage(it.name) }
+      .forEach { it.delete() }
     return pages
   }
 

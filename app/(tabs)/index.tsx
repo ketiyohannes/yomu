@@ -30,7 +30,16 @@ import {
 } from '@/domain/libraryView';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { ensureLibraryCovers } from '@/services/library/coverCache';
-import { pickAndImportComic } from '@/services/library/importComic';
+import {
+  ArchivePasswordRequiredError,
+  pickAndImportComic,
+  pickAndImportImageFolder,
+} from '@/services/library/importComic';
+import { describeDownloadError } from '@/services/downloads/errorMessages';
+import {
+  decodeSharedReadingList,
+} from '@/services/lists/readingListSharing';
+import { importSharedReadingList } from '@/services/lists/importSharedReadingList';
 import { deleteLibraryItem } from '@/services/library/storage';
 import { useAppStore } from '@/state/appStore';
 import { fonts, useYomuTheme } from '@/theme/theme';
@@ -38,6 +47,7 @@ import { YomuText } from '@/components/YomuText';
 import { Cover } from '@/components/Cover';
 import { EmptyState } from '@/components/EmptyState';
 import { InkButton } from '@/components/InkButton';
+import { PasswordPrompt } from '@/components/PasswordPrompt';
 
 type ViewMode = 'series' | 'lists' | 'ungrouped';
 const VIEWS: { id: ViewMode; label: string }[] = [
@@ -56,7 +66,10 @@ type SeriesView = Series & {
   items: LibraryItem[];
   sourceSeries?: SourceSeries;
 };
-type ListView = ReadingList & { items: LibraryItem[] };
+type ListView = ReadingList & {
+  items: LibraryItem[];
+  sourceItems: { sourceId: string; title: string; coverUrl?: string }[];
+};
 type ContinueEntry =
   | { kind: 'local'; item: LibraryItem; at: string }
   | { kind: 'stream'; session: StreamingSession; at: string };
@@ -78,6 +91,10 @@ export default function LibraryScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [groupModal, setGroupModal] = useState(false);
   const [listModal, setListModal] = useState(false);
+  const [sharedListModal, setSharedListModal] = useState(false);
+  const [passwordImport, setPasswordImport] =
+    useState<ArchivePasswordRequiredError>();
+  const [passwordImportBusy, setPasswordImportBusy] = useState(false);
   const columns = width >= 760 ? 4 : width >= 520 ? 3 : 2;
 
   const load = useCallback(async () => {
@@ -113,11 +130,14 @@ export default function LibraryScreen() {
     );
     setLists(
       await Promise.all(
-        allLists.map(async (entry) => ({
-          ...entry,
-          items:
-            (await libraryRepository.getReadingList(entry.id))?.items ?? [],
-        })),
+        allLists.map(async (entry) => {
+          const result = await libraryRepository.getReadingList(entry.id);
+          return {
+            ...entry,
+            items: result?.items ?? [],
+            sourceItems: result?.sourceItems ?? [],
+          };
+        }),
       ),
     );
     const activeIds = new Set(
@@ -202,12 +222,31 @@ export default function LibraryScreen() {
       const item = await pickAndImportComic();
       if (item) refreshLibrary();
     } catch (caught) {
-      Alert.alert(
-        'Could not import comic',
-        caught instanceof Error
-          ? caught.message
-          : 'The selected file could not be read.',
+      if (caught instanceof ArchivePasswordRequiredError) {
+        setPasswordImport(caught);
+        return;
+      }
+      const description = describeDownloadError(
+        caught,
+        'The selected file could not be read.',
       );
+      Alert.alert(
+        description.title,
+        description.message,
+      );
+    }
+  };
+
+  const importImages = async () => {
+    try {
+      const item = await pickAndImportImageFolder();
+      if (item) refreshLibrary();
+    } catch (caught) {
+      const description = describeDownloadError(
+        caught,
+        'The selected images could not be imported.',
+      );
+      Alert.alert(description.title, description.message);
     }
   };
 
@@ -236,6 +275,22 @@ export default function LibraryScreen() {
         >
           <Ionicons name="add" size={22} color={colors.background} />
         </Pressable>
+        <Pressable
+          accessibilityLabel="Import image folder"
+          onPress={() => void importImages()}
+          style={[styles.importButton, { backgroundColor: colors.mossSoft }]}
+        >
+          <Ionicons name="images-outline" size={21} color={colors.moss} />
+        </Pressable>
+        {view === 'lists' ? (
+          <Pressable
+            accessibilityLabel="Import shared list"
+            onPress={() => setSharedListModal(true)}
+            style={[styles.importButton, { backgroundColor: colors.mossSoft }]}
+          >
+            <Ionicons name="download-outline" size={21} color={colors.moss} />
+          </Pressable>
+        ) : null}
       </View>
       {continueEntries.length ? (
         <View style={styles.continueSection}>
@@ -396,7 +451,10 @@ export default function LibraryScreen() {
   if (status !== 'all' && view !== 'ungrouped') {
     data = data.filter(
       (group) =>
-        'items' in group && group.items.some((item) => item.status === status),
+        'items' in group &&
+        ('sourceItems' in group && group.sourceItems.length > 0
+          ? true
+          : group.items.some((item) => item.status === status)),
     );
   }
 
@@ -451,7 +509,7 @@ export default function LibraryScreen() {
             }
             message={
               view === 'series'
-                ? 'Import a comic, then confirm Yomu’s series suggestion.'
+                ? 'Import a comic, or select all RAR volumes together for a multipart issue, then confirm Yomu’s series suggestion.'
                 : view === 'lists'
                   ? 'Create a reading order that can cross series and events.'
                   : 'New and unconfirmed comics will wait here.'
@@ -582,6 +640,36 @@ export default function LibraryScreen() {
           router.push({ pathname: '/list/[id]', params: { id } });
         }}
       />
+      <ImportSharedListModal
+        visible={sharedListModal}
+        onClose={() => setSharedListModal(false)}
+        onDone={() => {
+          setSharedListModal(false);
+          refreshLibrary();
+        }}
+      />
+      <PasswordPrompt
+        visible={Boolean(passwordImport)}
+        busy={passwordImportBusy}
+        onCancel={() => setPasswordImport(undefined)}
+        onSubmit={async (password) => {
+          if (!passwordImport) return;
+          setPasswordImportBusy(true);
+          try {
+            await passwordImport.retry(password);
+            setPasswordImport(undefined);
+            refreshLibrary();
+          } catch (caught) {
+            const description = describeDownloadError(
+              caught,
+              'The archive password did not open this file.',
+            );
+            Alert.alert(description.title, description.message);
+          } finally {
+            setPasswordImportBusy(false);
+          }
+        }}
+      />
     </View>
   );
 }
@@ -654,6 +742,10 @@ function ListCard({
 }) {
   const { colors } = useYomuTheme();
   const previewWidth = width * 0.54;
+  const covers = [
+    ...entry.items.map((item) => libraryCoverUri(item)),
+    ...entry.sourceItems.map((item) => item.coverUrl),
+  ];
   return (
     <Pressable
       onPress={onOpen}
@@ -673,9 +765,9 @@ function ListCard({
           { height: (width - 16) * 1.52, backgroundColor: colors.surface },
         ]}
       >
-        {entry.items.slice(0, 3).map((item, index) => (
+        {covers.slice(0, 3).map((cover, index) => (
           <View
-            key={item.id}
+            key={`${entry.id}-cover-${index}`}
             style={{
               position: 'absolute',
               left: index * (width * 0.14) + 8,
@@ -683,10 +775,10 @@ function ListCard({
               transform: [{ rotate: `${(index - 1) * 2.4}deg` }],
             }}
           >
-            <Cover uri={libraryCoverUri(item)} width={previewWidth} />
+            <Cover uri={cover} width={previewWidth} />
           </View>
         ))}
-        {!entry.items.length ? (
+        {!covers.length ? (
           <Ionicons name="list-outline" size={34} color={colors.moss} />
         ) : null}
       </View>
@@ -695,7 +787,7 @@ function ListCard({
           {entry.name}
         </YomuText>
         <YomuText variant="caption" muted>
-          {entry.items.length} {entry.items.length === 1 ? 'issue' : 'issues'}
+          {covers.length} {covers.length === 1 ? 'issue' : 'issues'}
         </YomuText>
       </View>
     </Pressable>
@@ -897,6 +989,82 @@ function GroupModal({
           label="Create and group"
           onPress={() => void create()}
           disabled={!name.trim()}
+        />
+      </View>
+    </Modal>
+  );
+}
+
+function ImportSharedListModal({
+  visible,
+  onClose,
+  onDone,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { colors } = useYomuTheme();
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const importList = async () => {
+    if (!code.trim() || busy) return;
+    setBusy(true);
+    try {
+      const payload = decodeSharedReadingList(code);
+      const list = await importSharedReadingList(payload);
+      setCode('');
+      onDone();
+      Alert.alert('List imported', `${list.name} is now in your Library.`);
+    } catch (caught) {
+      Alert.alert(
+        'Could not import list',
+        caught instanceof Error
+          ? caught.message
+          : 'That shared list could not be imported.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.scrim} onPress={onClose} />
+      <View style={[styles.sheet, { backgroundColor: colors.elevated }]}>
+        <View style={styles.sheetHandle} />
+        <YomuText variant="title">Import shared list</YomuText>
+        <YomuText muted>
+          Paste a Yomu link or the full YOMU-LIST-1 code someone shared with you.
+        </YomuText>
+        <TextInput
+          value={code}
+          onChangeText={setCode}
+          multiline
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="yomu://list/import?..."
+          placeholderTextColor={colors.faintInk}
+          style={[
+            styles.modalInput,
+            styles.descriptionInput,
+            {
+              color: colors.ink,
+              borderColor: colors.line,
+              fontFamily: fonts.regular,
+              textAlignVertical: 'top',
+              paddingTop: 12,
+            },
+          ]}
+        />
+        <InkButton
+          label={busy ? 'Importing…' : 'Import list'}
+          onPress={() => void importList()}
+          disabled={!code.trim() || busy}
         />
       </View>
     </Modal>

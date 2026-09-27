@@ -1,9 +1,12 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type {
+  ComicSummary,
   DownloadJob,
   GroupingSuggestion,
   LibraryItem,
   ReadingList,
+  ReadingListEntry,
+  ReadingListSourceItem,
   Series,
   SourceSeries,
   SourceSeriesCandidate,
@@ -33,6 +36,7 @@ function toItem(row: Row): LibraryItem {
     coverUrl: text(row.cover_url),
     localCoverUri: text(row.local_cover_uri),
     archiveUri: String(row.archive_uri),
+    fileFormat: text(row.file_format) as LibraryItem['fileFormat'],
     cacheDirectory: text(row.cache_directory),
     issueLabel: text(row.issue_label),
     issueNumber: number(row.issue_number),
@@ -70,6 +74,22 @@ function toList(row: Row): ReadingList {
   };
 }
 
+function toReadingListSourceItem(row: Row): ReadingListSourceItem {
+  return {
+    listId: String(row.list_id),
+    sourceId: String(row.source_id),
+    sourceUrl: String(row.source_url),
+    title: String(row.title),
+    coverUrl: text(row.cover_url),
+    publisher: row.publisher as ReadingListSourceItem['publisher'],
+    year: number(row.published_year),
+    issueLabel: text(row.issue_label),
+    issueNumber: number(row.issue_number),
+    editionType: row.edition_type as ReadingListSourceItem['editionType'],
+    position: Number(row.position),
+  };
+}
+
 function toSuggestion(row: Row): GroupingSuggestion {
   return {
     id: String(row.id),
@@ -93,6 +113,10 @@ function toDownload(row: Row): DownloadJob {
     sourceUrl: String(row.source_url),
     sourcePageUrl: text(row.source_page_url),
     destinationUri: String(row.destination_uri),
+    fileName: text(row.file_name),
+    mimeType: text(row.mime_type),
+    detectedFormat: text(row.detected_format) as DownloadJob['detectedFormat'],
+    readable: row.readable == null ? undefined : Boolean(row.readable),
     coverUrl: text(row.cover_url),
     state: row.state as DownloadJob['state'],
     progress: Number(row.progress),
@@ -195,12 +219,13 @@ export class SQLiteLibraryRepository implements LibraryRepository {
     await db.withTransactionAsync(async () => {
       await db.runAsync(
         `INSERT INTO library_items (
-          id, source_id, source_url, original_title, display_title, cover_url, local_cover_uri, archive_uri, cache_directory,
+          id, source_id, source_url, original_title, display_title, cover_url, local_cover_uri, archive_uri, file_format, cache_directory,
           issue_label, issue_number, edition_type, published_year, series_id, page_count, current_page, status,
           added_at, last_read_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           archive_uri = excluded.archive_uri, cache_directory = excluded.cache_directory,
+          file_format = COALESCE(excluded.file_format, library_items.file_format),
           page_count = excluded.page_count, cover_url = COALESCE(excluded.cover_url, library_items.cover_url),
           local_cover_uri = COALESCE(excluded.local_cover_uri, library_items.local_cover_uri)`,
         item.id,
@@ -211,6 +236,7 @@ export class SQLiteLibraryRepository implements LibraryRepository {
         item.coverUrl ?? null,
         item.localCoverUri ?? null,
         item.archiveUri,
+        item.fileFormat ?? null,
         item.cacheDirectory ?? null,
         item.issueLabel ?? identity.issueLabel ?? null,
         item.issueNumber ?? identity.issueNumber ?? null,
@@ -238,6 +264,26 @@ export class SQLiteLibraryRepository implements LibraryRepository {
           suggestion.reason,
           new Date().toISOString(),
         );
+      }
+      if (item.sourceId) {
+        const sourceMemberships = await db.getAllAsync<Row>(
+          'SELECT list_id, position FROM reading_list_source_items WHERE source_id = ?',
+          item.sourceId,
+        );
+        for (const membership of sourceMemberships) {
+          await db.runAsync(
+            `INSERT OR IGNORE INTO reading_list_items(list_id, library_item_id, position)
+             VALUES (?, ?, ?)`,
+            String(membership.list_id),
+            item.id,
+            Number(membership.position),
+          );
+          await db.runAsync(
+            'DELETE FROM reading_list_source_items WHERE list_id = ? AND source_id = ?',
+            String(membership.list_id),
+            item.sourceId,
+          );
+        }
       }
     });
   }
@@ -454,14 +500,31 @@ export class SQLiteLibraryRepository implements LibraryRepository {
       id,
     );
     if (!row) return null;
-    const items = (
-      await db.getAllAsync<Row>(
-        `SELECT i.* FROM library_items i JOIN reading_list_items r ON r.library_item_id = i.id
+    const localRows = await db.getAllAsync<Row>(
+      `SELECT i.*, r.position AS list_position
+       FROM library_items i JOIN reading_list_items r ON r.library_item_id = i.id
        WHERE r.list_id = ? ORDER BY r.position`,
-        id,
-      )
-    ).map(toItem);
-    return { list: toList(row), items };
+      id,
+    );
+    const sourceRows = await db.getAllAsync<Row>(
+      'SELECT * FROM reading_list_source_items WHERE list_id = ? ORDER BY position',
+      id,
+    );
+    const items = localRows.map(toItem);
+    const sourceItems = sourceRows.map(toReadingListSourceItem);
+    const entries: ReadingListEntry[] = [
+      ...localRows.map((raw, index) => ({
+        kind: 'library' as const,
+        item: items[index],
+        position: Number(raw.list_position),
+      })),
+      ...sourceItems.map((item) => ({
+        kind: 'source' as const,
+        item,
+        position: item.position,
+      })),
+    ].sort((a, b) => a.position - b.position);
+    return { list: toList(row), items, sourceItems, entries };
   }
 
   async createReadingList(name: string, description?: string) {
@@ -521,6 +584,148 @@ export class SQLiteLibraryRepository implements LibraryRepository {
     });
   }
 
+  async addReadingListItem(listId: string, itemId: string) {
+    const db = await this.db();
+    const item = await db.getFirstAsync<{ source_id: string | null }>(
+      'SELECT source_id FROM library_items WHERE id = ?',
+      itemId,
+    );
+    const position = await db.getFirstAsync<{ position: number | null }>(
+      `SELECT MAX(position) + 1 AS position FROM (
+         SELECT position FROM reading_list_items WHERE list_id = ?
+         UNION ALL
+         SELECT position FROM reading_list_source_items WHERE list_id = ?
+       )`,
+      listId,
+      listId,
+    );
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `INSERT OR IGNORE INTO reading_list_items(list_id, library_item_id, position)
+         VALUES (?, ?, ?)`,
+        listId,
+        itemId,
+        Number(position?.position ?? 0),
+      );
+      if (item?.source_id) {
+        await db.runAsync(
+          'DELETE FROM reading_list_source_items WHERE list_id = ? AND source_id = ?',
+          listId,
+          item.source_id,
+        );
+      }
+      await db.runAsync(
+        'UPDATE reading_lists SET updated_at = ? WHERE id = ?',
+        new Date().toISOString(),
+        listId,
+      );
+    });
+  }
+
+  async addReadingListSourceItem(listId: string, comic: ComicSummary) {
+    const db = await this.db();
+    const position = await db.getFirstAsync<{ position: number | null }>(
+      `SELECT MAX(position) + 1 AS position FROM (
+         SELECT position FROM reading_list_items WHERE list_id = ?
+         UNION ALL
+         SELECT position FROM reading_list_source_items WHERE list_id = ?
+       )`,
+      listId,
+      listId,
+    );
+    const identity = parseComicIdentity(comic.title);
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `INSERT OR IGNORE INTO reading_list_source_items(
+          list_id, source_id, source_url, title, cover_url, publisher, published_year,
+          issue_label, issue_number, edition_type, position
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        listId,
+        comic.id,
+        comic.sourceUrl,
+        comic.title,
+        comic.coverUrl ?? null,
+        comic.publisher,
+        comic.year ?? identity.publishedYear ?? null,
+        identity.issueLabel ?? null,
+        identity.issueNumber ?? null,
+        identity.editionType,
+        Number(position?.position ?? 0),
+      );
+      await db.runAsync(
+        'UPDATE reading_lists SET updated_at = ? WHERE id = ?',
+        new Date().toISOString(),
+        listId,
+      );
+    });
+  }
+
+  async setReadingListEntries(
+    listId: string,
+    entries: Array<{ kind: 'library'; id: string } | { kind: 'source'; id: string }>,
+  ) {
+    const db = await this.db();
+    await db.withTransactionAsync(async () => {
+      const sourceRows = await db.getAllAsync<Row>(
+        'SELECT * FROM reading_list_source_items WHERE list_id = ?',
+        listId,
+      );
+      await db.runAsync('DELETE FROM reading_list_items WHERE list_id = ?', listId);
+      await db.runAsync(
+        'DELETE FROM reading_list_source_items WHERE list_id = ?',
+        listId,
+      );
+      for (let position = 0; position < entries.length; position += 1) {
+        const entry = entries[position];
+        if (entry.kind === 'library') {
+          await db.runAsync(
+            'INSERT INTO reading_list_items(list_id, library_item_id, position) VALUES (?, ?, ?)',
+            listId,
+            entry.id,
+            position,
+          );
+        } else {
+          const source = sourceRows.find(
+            (row) => String(row.source_id) === entry.id,
+          );
+          if (!source) continue;
+          await db.runAsync(
+            `INSERT INTO reading_list_source_items(
+              list_id, source_id, source_url, title, cover_url, publisher, published_year,
+              issue_label, issue_number, edition_type, position
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            listId,
+            String(source.source_id),
+            String(source.source_url),
+            String(source.title),
+            text(source.cover_url) ?? null,
+            String(source.publisher),
+            number(source.published_year) ?? null,
+            text(source.issue_label) ?? null,
+            number(source.issue_number) ?? null,
+            String(source.edition_type),
+            position,
+          );
+        }
+      }
+      await db.runAsync(
+        'UPDATE reading_lists SET updated_at = ? WHERE id = ?',
+        new Date().toISOString(),
+        listId,
+      );
+    });
+  }
+
+  async removeReadingListSourceItem(listId: string, sourceId: string) {
+    await (
+      await this.db()
+    ).runAsync(
+      'DELETE FROM reading_list_source_items WHERE list_id = ? AND source_id = ?',
+      listId,
+      sourceId,
+    );
+  }
+
   async deleteSeries(id: string) {
     const db = await this.db();
     await db.withTransactionAsync(async () => {
@@ -551,10 +756,12 @@ export class SQLiteLibraryRepository implements LibraryRepository {
       await this.db()
     ).runAsync(
       `INSERT INTO downloads (
-        id, native_id, comic_id, title, source_url, source_page_url, destination_uri, cover_url, state, progress,
-        bytes_downloaded, total_bytes, error, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, native_id, comic_id, title, source_url, source_page_url, destination_uri, file_name, mime_type,
+        detected_format, readable, cover_url, state, progress, bytes_downloaded, total_bytes, error, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET native_id = excluded.native_id, destination_uri = excluded.destination_uri,
+        file_name = COALESCE(excluded.file_name, downloads.file_name), mime_type = COALESCE(excluded.mime_type, downloads.mime_type),
+        detected_format = COALESCE(excluded.detected_format, downloads.detected_format), readable = COALESCE(excluded.readable, downloads.readable),
         state = excluded.state, progress = excluded.progress, bytes_downloaded = excluded.bytes_downloaded,
         total_bytes = excluded.total_bytes, error = excluded.error, updated_at = excluded.updated_at`,
       job.id,
@@ -564,6 +771,10 @@ export class SQLiteLibraryRepository implements LibraryRepository {
       job.sourceUrl,
       job.sourcePageUrl ?? null,
       job.destinationUri,
+      job.fileName ?? null,
+      job.mimeType ?? null,
+      job.detectedFormat ?? null,
+      job.readable == null ? null : job.readable ? 1 : 0,
       job.coverUrl ?? null,
       job.state,
       job.progress,

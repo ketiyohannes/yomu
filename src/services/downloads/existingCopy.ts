@@ -9,6 +9,7 @@ import { reconcileDownloads } from './reconcileDownloads';
 export type ExistingCopy = {
   item?: LibraryItem;
   activeJob?: DownloadJob;
+  completedJob?: DownloadJob;
   session?: StreamingSession;
 };
 
@@ -36,6 +37,15 @@ export async function findExistingCopy(
     matchingJobs.some((job) => job.destinationUri === item.archiveUri),
   );
   if (matchingItem) return { item: matchingItem };
+
+  const completedJob = jobs.find(
+    (job) =>
+      job.comicId === comicId &&
+      job.sourceUrl === optionUrl &&
+      job.state === 'completed' &&
+      job.readable === false,
+  );
+  if (completedJob) return { completedJob };
 
   const activeJob = jobs
     .filter((job) => job.comicId === comicId && job.sourceUrl === optionUrl)

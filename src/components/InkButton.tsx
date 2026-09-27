@@ -1,7 +1,8 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { YomuText } from './YomuText';
 import { useYomuTheme } from '@/theme/theme';
+import { PressableScale } from './PressableScale';
 
 type Props = {
   label: string;
@@ -29,14 +30,11 @@ export function InkButton({
       : 'transparent';
   const color = filled ? colors.background : colors.ink;
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       disabled={disabled || loading}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        { backgroundColor, opacity: disabled ? 0.45 : pressed ? 0.72 : 1 },
-      ]}
+      style={[styles.button, { backgroundColor, opacity: disabled ? 0.45 : 1 }]}
     >
       {loading ? (
         <ActivityIndicator color={color} size="small" />
@@ -48,7 +46,7 @@ export function InkButton({
           </YomuText>
         </View>
       )}
-    </Pressable>
+    </PressableScale>
   );
 }
 

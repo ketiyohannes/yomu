@@ -64,10 +64,29 @@ export function HostChallenge({ hostUrl, onClose, onRetry }: Props) {
             </YomuText>
           </View>
         </View>
+        <View
+          style={[
+            styles.explainer,
+            { backgroundColor: colors.mossSoft, borderColor: colors.line },
+          ]}
+        >
+          <Ionicons
+            name="information-circle-outline"
+            size={22}
+            color={colors.moss}
+          />
+          <View style={styles.explainerCopy}>
+            <YomuText variant="label">Why am I seeing this?</YomuText>
+            <YomuText variant="caption" muted>
+              This file host uses a browser security check. Yomu cannot start
+              the download until the host trusts this browser session.
+            </YomuText>
+          </View>
+        </View>
         <YomuText muted style={styles.instructions}>
           {hasClearance
-            ? 'Browser clearance found. When the check finishes, try this copy again in Yomu.'
-            : 'Complete the host’s browser check below. Then tap Try again to open this copy in Yomu.'}
+            ? 'The browser check is complete. Tap Try this copy again to continue in Yomu.'
+            : 'Complete the check in the page below. When it finishes, return here and tap Try this copy again.'}
         </YomuText>
         <WebView
           source={{ uri: hostUrl }}
@@ -85,11 +104,11 @@ export function HostChallenge({ hostUrl, onClose, onRetry }: Props) {
         />
         <View style={styles.footer}>
           <YomuText variant="caption" muted>
-            If verification does not work here, use another copy or download in
-            your browser and import it.
+            If the check keeps looping, choose another copy or download the file
+            in your browser and import it into Yomu.
           </YomuText>
           <InkButton
-            label="Try again"
+            label="Try this copy again"
             icon="refresh-outline"
             onPress={onRetry}
           />
@@ -117,6 +136,16 @@ const styles = StyleSheet.create({
   },
   heading: { flex: 1, gap: 2 },
   instructions: { paddingHorizontal: 20, paddingBottom: 12 },
+  explainer: {
+    flexDirection: 'row',
+    gap: 10,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    padding: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+  },
+  explainerCopy: { flex: 1, gap: 4 },
   webView: { flex: 1 },
   footer: { padding: 20, gap: 12 },
 });
