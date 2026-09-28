@@ -27,13 +27,18 @@ import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { archiveService } from '@/services/archives/NativeArchiveService';
 import { remoteCbzService } from '@/services/archives/RemoteCbzService';
 import { reconcileDownloads } from '@/services/downloads/reconcileDownloads';
-import { fonts } from '@/theme/theme';
+import { fonts, useYomuTheme, type Colors } from '@/theme/theme';
+import { StatusBar } from 'expo-status-bar';
+import { SegmentedProgress } from '@/components/SegmentedProgress';
+import { pageAtProgress } from '@/theme/layout';
 import { YomuText } from '@/components/YomuText';
 import { PasswordPrompt } from '@/components/PasswordPrompt';
 
 type PageValue = string | null;
 
 export default function ReaderScreen() {
+  const { colors } = useYomuTheme();
+  const styles = readerStyles(colors);
   const { id, stream } = useLocalSearchParams<{
     id: string;
     stream?: string;
@@ -50,7 +55,7 @@ export default function ReaderScreen() {
   const [pages, setPages] = useState<PageValue[]>([]);
   const [pageErrors, setPageErrors] = useState<Record<number, string>>({});
   const [current, setCurrent] = useState(0);
-  const [controls, setControls] = useState(true);
+  const [controls, setControls] = useState(false);
   const [error, setError] = useState<string>();
   const [passwordPrompt, setPasswordPrompt] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -309,11 +314,11 @@ export default function ReaderScreen() {
   if (!documentReady && !error)
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color="#AFC2AA" />
-        <YomuText style={{ color: '#D7D8D1' }}>
+        <ActivityIndicator color={colors.progress} />
+        <YomuText style={{ color: colors.ink }}>
           {streaming ? 'Opening the remote archive…' : 'Preparing pages…'}
         </YomuText>
-        <YomuText variant="caption" style={{ color: '#8C9088' }}>
+        <YomuText variant="caption" style={{ color: colors.secondaryInk }}>
           {streaming
             ? 'Only the pages you need are fetched.'
             : 'The original archive stays untouched.'}
@@ -323,18 +328,18 @@ export default function ReaderScreen() {
   if (error)
     return (
       <View style={styles.loading}>
-        <Ionicons name="warning-outline" size={32} color="#CE8064" />
+        <Ionicons name="warning-outline" size={32} color={colors.persimmon} />
         <YomuText
           variant="title"
-          style={{ color: '#ECE9E0', textAlign: 'center' }}
+          style={{ color: colors.ink, textAlign: 'center' }}
         >
           This comic couldn’t be opened
         </YomuText>
-        <YomuText style={{ color: '#A7AAA2', textAlign: 'center' }}>
+        <YomuText style={{ color: colors.secondaryInk, textAlign: 'center' }}>
           {error}
         </YomuText>
         <Pressable onPress={() => router.back()} style={styles.readerButton}>
-          <YomuText variant="label" style={{ color: '#171816' }}>
+          <YomuText variant="label" style={{ color: colors.onAccent }}>
             Go back
           </YomuText>
         </Pressable>
@@ -352,6 +357,7 @@ export default function ReaderScreen() {
 
   return (
     <View style={styles.reader}>
+      <StatusBar hidden />
       <FlatList
         ref={listRef}
         data={pages}
@@ -390,21 +396,24 @@ export default function ReaderScreen() {
               onPress={() => router.back()}
               style={styles.circle}
             >
-              <Ionicons name="close" size={22} color="#ECE9E0" />
+              <Ionicons name="close" size={22} color={colors.ink} />
             </Pressable>
             <View style={styles.titleCopy}>
               <YomuText
                 variant="label"
                 numberOfLines={1}
-                style={{ color: '#ECE9E0' }}
+                style={{ color: colors.ink }}
               >
                 {title}
               </YomuText>
               <View style={styles.subtitleRow}>
                 {session ? (
-                  <ActivityIndicator size="small" color="#AFC2AA" />
+                  <ActivityIndicator size="small" color={colors.progress} />
                 ) : null}
-                <YomuText variant="caption" style={{ color: '#A7AAA2' }}>
+                <YomuText
+                  variant="caption"
+                  style={{ color: colors.secondaryInk }}
+                >
                   {subtitle}
                 </YomuText>
               </View>
@@ -414,7 +423,11 @@ export default function ReaderScreen() {
               onPress={() => setJumping(true)}
               style={styles.circle}
             >
-              <Ionicons name="ellipsis-horizontal" size={21} color="#ECE9E0" />
+              <Ionicons
+                name="ellipsis-horizontal"
+                size={21}
+                color={colors.ink}
+              />
             </Pressable>
           </View>
           <View
@@ -424,31 +437,46 @@ export default function ReaderScreen() {
             ]}
           >
             <View style={styles.pageInfo}>
-              <YomuText variant="label" style={{ color: '#ECE9E0' }}>
+              <YomuText variant="label" style={{ color: colors.ink }}>
                 {current + 1}
               </YomuText>
-              <YomuText variant="caption" style={{ color: '#A7AAA2' }}>
+              <YomuText
+                variant="caption"
+                style={{ color: colors.secondaryInk }}
+              >
                 {' '}
                 / {pages.length}
               </YomuText>
             </View>
-            <View style={styles.scrub}>
-              <View
-                style={[
-                  styles.scrubFill,
-                  {
-                    width: `${pages.length ? ((current + 1) / pages.length) * 100 : 0}%`,
-                  },
-                ]}
+            <View style={{ flex: 1 }}>
+              <SegmentedProgress
+                progress={pages.length > 1 ? current / (pages.length - 1) : 1}
+                label="Reading position"
+                valueText={`Page ${current + 1} of ${pages.length}`}
+                step={1 / Math.max(1, pages.length - 1)}
+                onSeek={
+                  pages.length
+                    ? (value) => {
+                        const target = pageAtProgress(value, pages.length);
+                        listRef.current?.scrollToIndex({
+                          index: target,
+                          animated: false,
+                        });
+                        savePage(target);
+                      }
+                    : undefined
+                }
               />
             </View>
             <Pressable
+              accessibilityLabel="Jump to page"
+              style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
               onPress={() => {
                 setJumpValue(String(current + 1));
                 setJumping(true);
               }}
             >
-              <YomuText variant="caption" style={{ color: '#D7D8D1' }}>
+              <YomuText variant="caption" style={{ color: colors.ink }}>
                 Jump
               </YomuText>
             </Pressable>
@@ -466,7 +494,7 @@ export default function ReaderScreen() {
           onPress={() => setJumping(false)}
         />
         <View style={[styles.jumpCard, { marginTop: height * 0.34 }]}>
-          <YomuText variant="title" style={{ color: '#ECE9E0', fontSize: 20 }}>
+          <YomuText variant="title" style={{ color: colors.ink, fontSize: 20 }}>
             Jump to page
           </YomuText>
           <View style={styles.jumpRow}>
@@ -477,15 +505,15 @@ export default function ReaderScreen() {
               onSubmitEditing={jump}
               keyboardType="number-pad"
               placeholder="Page"
-              placeholderTextColor="#72766F"
+              placeholderTextColor={colors.faintInk}
               style={styles.jumpInput}
             />
-            <YomuText muted style={{ color: '#A7AAA2' }}>
+            <YomuText muted style={{ color: colors.secondaryInk }}>
               of {pages.length}
             </YomuText>
           </View>
           <Pressable onPress={jump} style={styles.readerButton}>
-            <YomuText variant="label" style={{ color: '#171816' }}>
+            <YomuText variant="label" style={{ color: colors.onAccent }}>
               Go to page
             </YomuText>
           </Pressable>
@@ -518,6 +546,8 @@ function ComicPage({
   onRetry?: () => void;
   onToggle: () => void;
 }) {
+  const { colors } = useYomuTheme();
+  const styles = readerStyles(colors);
   const scale = useSharedValue(1);
   const pinchStart = useSharedValue(1);
   const pinch = Gesture.Pinch()
@@ -558,13 +588,17 @@ function ComicPage({
           />
         ) : error ? (
           <View style={styles.pageMessage}>
-            <Ionicons name="cloud-offline-outline" size={30} color="#CE8064" />
-            <YomuText style={{ color: '#D7D8D1', textAlign: 'center' }}>
+            <Ionicons
+              name="cloud-offline-outline"
+              size={30}
+              color={colors.persimmon}
+            />
+            <YomuText style={{ color: colors.ink, textAlign: 'center' }}>
               {error}
             </YomuText>
             {onRetry ? (
               <Pressable onPress={onRetry} style={styles.retry}>
-                <YomuText variant="label" style={{ color: '#D7D8D1' }}>
+                <YomuText variant="label" style={{ color: colors.ink }}>
                   Retry page
                 </YomuText>
               </Pressable>
@@ -572,8 +606,8 @@ function ComicPage({
           </View>
         ) : (
           <View style={styles.pageMessage}>
-            <ActivityIndicator color="#AFC2AA" />
-            <YomuText variant="caption" style={{ color: '#8C9088' }}>
+            <ActivityIndicator color={colors.progress} />
+            <YomuText variant="caption" style={{ color: colors.secondaryInk }}>
               Fetching page…
             </YomuText>
           </View>
@@ -583,108 +617,109 @@ function ComicPage({
   );
 }
 
-const styles = StyleSheet.create({
-  reader: { flex: 1, backgroundColor: '#101210' },
-  loading: {
-    flex: 1,
-    backgroundColor: '#101210',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32,
-    gap: 13,
-  },
-  page: { alignItems: 'center', justifyContent: 'center' },
-  pageMessage: {
-    maxWidth: 300,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 13,
-    padding: 28,
-  },
-  retry: {
-    minHeight: 42,
-    borderRadius: 99,
-    borderWidth: 1,
-    borderColor: '#62685F',
-    paddingHorizontal: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topControls: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    minHeight: 88,
-    backgroundColor: 'rgba(13,15,13,.86)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingBottom: 10,
-    gap: 12,
-  },
-  circle: {
-    width: 43,
-    height: 43,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleCopy: { flex: 1, gap: 2 },
-  subtitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  bottomControls: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    minHeight: 82,
-    backgroundColor: 'rgba(13,15,13,.88)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    gap: 12,
-  },
-  pageInfo: { flexDirection: 'row', alignItems: 'baseline', minWidth: 52 },
-  scrub: {
-    height: 3,
-    flex: 1,
-    borderRadius: 2,
-    backgroundColor: '#41453F',
-    overflow: 'hidden',
-  },
-  scrubFill: { height: 3, backgroundColor: '#AFC2AA' },
-  modalScrim: {
-    position: 'absolute',
-    inset: 0,
-    backgroundColor: 'rgba(0,0,0,.62)',
-  },
-  jumpCard: {
-    marginHorizontal: 28,
-    borderRadius: 22,
-    backgroundColor: '#242824',
-    padding: 22,
-    gap: 17,
-  },
-  jumpRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  jumpInput: {
-    flex: 1,
-    height: 52,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#474C45',
-    color: '#ECE9E0',
-    fontFamily: fonts.regular,
-    fontSize: 17,
-    paddingHorizontal: 14,
-  },
-  readerButton: {
-    minHeight: 45,
-    borderRadius: 99,
-    backgroundColor: '#D7DFD2',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 18,
-  },
-});
+const readerStyles = (colors: Colors) =>
+  StyleSheet.create({
+    reader: { flex: 1, backgroundColor: colors.reader },
+    loading: {
+      flex: 1,
+      backgroundColor: colors.reader,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 32,
+      gap: 13,
+    },
+    page: { alignItems: 'center', justifyContent: 'center' },
+    pageMessage: {
+      maxWidth: 300,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 13,
+      padding: 28,
+    },
+    retry: {
+      minHeight: 42,
+      borderRadius: 4,
+      borderWidth: 1,
+      borderColor: colors.line,
+      paddingHorizontal: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    topControls: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      minHeight: 64,
+      backgroundColor: colors.background,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 14,
+      paddingBottom: 10,
+      gap: 12,
+    },
+    circle: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: colors.tool,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    titleCopy: { flex: 1, gap: 2 },
+    subtitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    bottomControls: {
+      position: 'absolute',
+      bottom: 0,
+      left: 0,
+      right: 0,
+      minHeight: 68,
+      backgroundColor: colors.background,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 14,
+      paddingTop: 12,
+      gap: 12,
+    },
+    pageInfo: { flexDirection: 'row', alignItems: 'baseline', minWidth: 52 },
+    scrub: {
+      height: 3,
+      flex: 1,
+      borderRadius: 2,
+      backgroundColor: colors.progressTrack,
+      overflow: 'hidden',
+    },
+    scrubFill: { height: 3, backgroundColor: colors.progress },
+    modalScrim: {
+      position: 'absolute',
+      inset: 0,
+      backgroundColor: 'rgba(0,0,0,.62)',
+    },
+    jumpCard: {
+      marginHorizontal: 28,
+      borderRadius: 8,
+      backgroundColor: colors.elevated,
+      padding: 22,
+      gap: 17,
+    },
+    jumpRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    jumpInput: {
+      flex: 1,
+      height: 52,
+      borderRadius: 4,
+      borderWidth: 1,
+      borderColor: colors.line,
+      color: colors.ink,
+      fontFamily: fonts.regular,
+      fontSize: 17,
+      paddingHorizontal: 14,
+    },
+    readerButton: {
+      minHeight: 45,
+      borderRadius: 4,
+      backgroundColor: colors.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 18,
+    },
+  });

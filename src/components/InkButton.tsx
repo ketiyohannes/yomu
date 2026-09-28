@@ -24,11 +24,11 @@ export function InkButton({
   const { colors } = useYomuTheme();
   const filled = kind === 'filled';
   const backgroundColor = filled
-    ? colors.ink
+    ? colors.accent
     : kind === 'soft'
       ? colors.mossSoft
       : 'transparent';
-  const color = filled ? colors.background : colors.ink;
+  const color = filled ? colors.onAccent : colors.ink;
   return (
     <PressableScale
       accessibilityRole="button"
@@ -53,8 +53,8 @@ export function InkButton({
 const styles = StyleSheet.create({
   button: {
     minHeight: 44,
-    paddingHorizontal: 18,
-    borderRadius: 99,
+    paddingHorizontal: 14,
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },

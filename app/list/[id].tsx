@@ -253,11 +253,7 @@ export default function ReadingListScreen() {
                   onPress={() => void shareList()}
                   style={[styles.round, { backgroundColor: colors.elevated }]}
                 >
-                  <Ionicons
-                    name="share-outline"
-                    size={20}
-                    color={colors.ink}
-                  />
+                  <Ionicons name="share-outline" size={20} color={colors.ink} />
                 </PressableScale>
                 <PressableScale
                   onPress={() => setEditing(true)}
@@ -288,15 +284,15 @@ export default function ReadingListScreen() {
               >
                 READING LIST
               </YomuText>
-              <YomuText variant="hero" style={{ fontSize: 31 }}>
+              <YomuText variant="hero" style={{ fontSize: 24 }}>
                 {list.name}
               </YomuText>
               {list.description ? (
                 <YomuText muted>{list.description}</YomuText>
               ) : null}
               <YomuText variant="caption" muted>
-                {entries.length} {entries.length === 1 ? 'comic' : 'comics'} · Hold
-                and drag to reorder
+                {entries.length} {entries.length === 1 ? 'comic' : 'comics'} ·
+                Hold and drag to reorder
               </YomuText>
             </View>
             <View style={styles.actions}>
@@ -304,7 +300,8 @@ export default function ReadingListScreen() {
                 label={
                   entries.some(
                     (entry) =>
-                      entry.kind === 'library' && entry.item.status === 'reading',
+                      entry.kind === 'library' &&
+                      entry.item.status === 'reading',
                   )
                     ? 'Continue'
                     : 'Start reading'
@@ -341,7 +338,8 @@ export default function ReadingListScreen() {
               This list is waiting
             </YomuText>
             <YomuText muted style={{ textAlign: 'center' }}>
-              Add comics from your library or search GetComics, then drag them into reading order.
+              Add comics from your library or search GetComics, then drag them
+              into reading order.
             </YomuText>
             <InkButton
               label="Add comics"
@@ -379,7 +377,9 @@ export default function ReadingListScreen() {
           const existingIds = new Set(
             retained
               .filter(
-                (entry): entry is Extract<ReadingListEntry, { kind: 'library' }> =>
+                (
+                  entry,
+                ): entry is Extract<ReadingListEntry, { kind: 'library' }> =>
                   entry.kind === 'library',
               )
               .map((entry) => entry.item.id),
@@ -499,7 +499,10 @@ function SearchListItemsModal({
               <View
                 style={[
                   styles.searchResult,
-                  { backgroundColor: colors.elevated, borderColor: colors.line },
+                  {
+                    backgroundColor: colors.elevated,
+                    borderColor: colors.line,
+                  },
                 ]}
               >
                 <Cover uri={item.coverUrl} width={52} />
@@ -515,7 +518,10 @@ function SearchListItemsModal({
                 <PressableScale
                   accessibilityLabel={`Add ${item.title} to this list`}
                   onPress={() => onAdd(item)}
-                  style={[styles.addSearch, { backgroundColor: colors.mossSoft }]}
+                  style={[
+                    styles.addSearch,
+                    { backgroundColor: colors.mossSoft },
+                  ]}
                 >
                   <Ionicons name="add" size={21} color={colors.moss} />
                 </PressableScale>
@@ -671,7 +677,7 @@ function EditListModal({
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: 20 },
+  content: { padding: 14 },
   header: { gap: 22, paddingBottom: 20 },
   nav: { flexDirection: 'row', justifyContent: 'space-between' },
   navActions: { flexDirection: 'row', gap: 9 },
@@ -686,7 +692,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
   issue: {
     minHeight: 88,
-    borderRadius: 16,
+    borderRadius: 5,
     borderWidth: 1,
     padding: 9,
     flexDirection: 'row',
@@ -696,7 +702,7 @@ const styles = StyleSheet.create({
   order: {
     width: 27,
     height: 27,
-    borderRadius: 14,
+    borderRadius: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -710,7 +716,7 @@ const styles = StyleSheet.create({
   },
   searchRow: {
     minHeight: 50,
-    borderRadius: 14,
+    borderRadius: 5,
     borderWidth: 1,
     paddingHorizontal: 14,
     flexDirection: 'row',
@@ -728,7 +734,7 @@ const styles = StyleSheet.create({
   },
   searchResult: {
     minHeight: 78,
-    borderRadius: 15,
+    borderRadius: 5,
     borderWidth: 1,
     padding: 9,
     flexDirection: 'row',
@@ -738,7 +744,7 @@ const styles = StyleSheet.create({
   addSearch: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -768,7 +774,7 @@ const styles = StyleSheet.create({
   },
   input: {
     minHeight: 49,
-    borderRadius: 14,
+    borderRadius: 5,
     borderWidth: 1,
     paddingHorizontal: 14,
     fontSize: 15,
