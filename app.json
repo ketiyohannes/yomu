@@ -2,7 +2,7 @@
   "expo": {
     "name": "Yomu",
     "slug": "yomu",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "platforms": ["android"],
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -24,13 +24,10 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW"
-      ]
+      ],
+      "versionCode": 2
     },
-    "plugins": [
-      "expo-router",
-      "expo-sqlite",
-      "expo-document-picker"
-    ],
+    "plugins": ["expo-router", "expo-sqlite", "expo-document-picker"],
     "experiments": {
       "typedRoutes": true
     }

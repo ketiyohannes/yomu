@@ -33,12 +33,9 @@ import { ensureLibraryCovers } from '@/services/library/coverCache';
 import {
   ArchivePasswordRequiredError,
   pickAndImportComic,
-  pickAndImportImageFolder,
 } from '@/services/library/importComic';
 import { describeDownloadError } from '@/services/downloads/errorMessages';
-import {
-  decodeSharedReadingList,
-} from '@/services/lists/readingListSharing';
+import { decodeSharedReadingList } from '@/services/lists/readingListSharing';
 import { importSharedReadingList } from '@/services/lists/importSharedReadingList';
 import { deleteLibraryItem } from '@/services/library/storage';
 import { useAppStore } from '@/state/appStore';
@@ -47,6 +44,8 @@ import { YomuText } from '@/components/YomuText';
 import { Cover } from '@/components/Cover';
 import { EmptyState } from '@/components/EmptyState';
 import { InkButton } from '@/components/InkButton';
+import { SegmentedProgress } from '@/components/SegmentedProgress';
+import { comicGrid } from '@/theme/layout';
 import { PasswordPrompt } from '@/components/PasswordPrompt';
 
 type ViewMode = 'series' | 'lists' | 'ungrouped';
@@ -76,7 +75,7 @@ type ContinueEntry =
 
 export default function LibraryScreen() {
   const { colors } = useYomuTheme();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const revision = useAppStore((state) => state.libraryRevision);
   const refreshLibrary = useAppStore((state) => state.refreshLibrary);
   const [view, setView] = useState<ViewMode>('series');
@@ -95,7 +94,7 @@ export default function LibraryScreen() {
   const [passwordImport, setPasswordImport] =
     useState<ArchivePasswordRequiredError>();
   const [passwordImportBusy, setPasswordImportBusy] = useState(false);
-  const columns = width >= 760 ? 4 : width >= 520 ? 3 : 2;
+  const { columns, gap, cardWidth } = comicGrid(width, fontScale);
 
   const load = useCallback(async () => {
     const [
@@ -230,22 +229,6 @@ export default function LibraryScreen() {
         caught,
         'The selected file could not be read.',
       );
-      Alert.alert(
-        description.title,
-        description.message,
-      );
-    }
-  };
-
-  const importImages = async () => {
-    try {
-      const item = await pickAndImportImageFolder();
-      if (item) refreshLibrary();
-    } catch (caught) {
-      const description = describeDownloadError(
-        caught,
-        'The selected images could not be imported.',
-      );
       Alert.alert(description.title, description.message);
     }
   };
@@ -265,23 +248,13 @@ export default function LibraryScreen() {
     <View style={styles.header}>
       <View style={styles.headingRow}>
         <View style={{ flex: 1 }}>
-          <YomuText variant="hero" style={{ fontSize: 31 }}>
-            Library
+          <YomuText variant="hero" style={{ fontSize: 24 }}>
+            Your library
           </YomuText>
         </View>
-        <Pressable
-          onPress={() => void importFile()}
-          style={[styles.importButton, { backgroundColor: colors.ink }]}
-        >
-          <Ionicons name="add" size={22} color={colors.background} />
-        </Pressable>
-        <Pressable
-          accessibilityLabel="Import image folder"
-          onPress={() => void importImages()}
-          style={[styles.importButton, { backgroundColor: colors.mossSoft }]}
-        >
-          <Ionicons name="images-outline" size={21} color={colors.moss} />
-        </Pressable>
+        <YomuText variant="caption" muted>
+          {items.length} comics
+        </YomuText>
         {view === 'lists' ? (
           <Pressable
             accessibilityLabel="Import shared list"
@@ -292,9 +265,49 @@ export default function LibraryScreen() {
           </Pressable>
         ) : null}
       </View>
+      <View style={styles.segmented}>
+        {VIEWS.map((entry) => (
+          <Pressable
+            key={entry.id}
+            onPress={() => {
+              setView(entry.id);
+              setSelected([]);
+            }}
+            style={[
+              styles.segment,
+              {
+                borderColor: colors.line,
+                backgroundColor: entry.id === view ? colors.ink : 'transparent',
+              },
+            ]}
+          >
+            <YomuText
+              variant="label"
+              style={{
+                color:
+                  entry.id === view ? colors.background : colors.secondaryInk,
+              }}
+            >
+              {entry.label}
+            </YomuText>
+            {entry.id === 'ungrouped' && ungrouped.length ? (
+              <View
+                style={[styles.badge, { backgroundColor: colors.persimmon }]}
+              >
+                <YomuText
+                  variant="caption"
+                  style={{ color: colors.elevated, fontSize: 9 }}
+                >
+                  {ungrouped.length}
+                </YomuText>
+              </View>
+            ) : null}
+          </Pressable>
+        ))}
+      </View>
       {continueEntries.length ? (
         <View style={styles.continueSection}>
-          <YomuText variant="title" style={{ fontSize: 20 }}>
+          <YomuText variant="title" style={{ fontSize: 15 }}>
             Continue reading
           </YomuText>
           <ScrollView
@@ -335,13 +348,14 @@ export default function LibraryScreen() {
                   }
                   style={[
                     styles.continueCard,
+                    { width: Math.min(width - 28, 360) },
                     {
                       backgroundColor: colors.elevated,
-                      borderColor: colors.line,
+                      borderTopColor: colors.progress,
                     },
                   ]}
                 >
-                  <Cover uri={cover} width={55} radius={5} />
+                  <Cover uri={cover} width={60} radius={3} />
                   <View style={styles.continueCopy}>
                     <YomuText variant="label" numberOfLines={2}>
                       {title}
@@ -349,54 +363,35 @@ export default function LibraryScreen() {
                     <YomuText variant="caption" muted>
                       Page {page + 1} of {total}
                     </YomuText>
+                    <SegmentedProgress
+                      progress={total ? (page + 1) / total : 0}
+                      label="Reading progress"
+                    />
+                    <View
+                      style={[
+                        styles.resumeKey,
+                        { backgroundColor: colors.accent },
+                      ]}
+                    >
+                      <Ionicons
+                        name="play-outline"
+                        size={13}
+                        color={colors.onAccent}
+                      />
+                      <YomuText
+                        variant="caption"
+                        style={{ color: colors.onAccent }}
+                      >
+                        Resume reading
+                      </YomuText>
+                    </View>
                   </View>
-                  <Ionicons
-                    name="arrow-forward"
-                    size={18}
-                    color={colors.moss}
-                  />
                 </Pressable>
               );
             })}
           </ScrollView>
         </View>
       ) : null}
-      <View style={[styles.segmented, { backgroundColor: colors.surface }]}>
-        {VIEWS.map((entry) => (
-          <Pressable
-            key={entry.id}
-            onPress={() => {
-              setView(entry.id);
-              setSelected([]);
-            }}
-            style={[
-              styles.segment,
-              entry.id === view && { backgroundColor: colors.elevated },
-            ]}
-          >
-            <YomuText
-              variant="label"
-              style={{
-                color: entry.id === view ? colors.ink : colors.secondaryInk,
-              }}
-            >
-              {entry.label}
-            </YomuText>
-            {entry.id === 'ungrouped' && ungrouped.length ? (
-              <View
-                style={[styles.badge, { backgroundColor: colors.persimmon }]}
-              >
-                <YomuText
-                  variant="caption"
-                  style={{ color: colors.elevated, fontSize: 9 }}
-                >
-                  {ungrouped.length}
-                </YomuText>
-              </View>
-            ) : null}
-          </Pressable>
-        ))}
-      </View>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -488,8 +483,8 @@ export default function LibraryScreen() {
         numColumns={columns}
         keyExtractor={(entry) => entry.id}
         contentContainerStyle={styles.content}
-        columnWrapperStyle={{ gap: 14 }}
-        ItemSeparatorComponent={() => <View style={{ height: 24 }} />}
+        columnWrapperStyle={columns > 1 ? { gap } : undefined}
+        ItemSeparatorComponent={() => <View style={{ height: 18 }} />}
         ListHeaderComponent={header}
         ListEmptyComponent={
           <EmptyState
@@ -535,7 +530,7 @@ export default function LibraryScreen() {
           view === 'series' ? (
             <SeriesCard
               entry={item as SeriesView}
-              width={(width - 40 - 14 * (columns - 1)) / columns}
+              width={cardWidth}
               onOpen={() => {
                 const entry = item as SeriesView;
                 if (entry.sourceSeries)
@@ -554,7 +549,7 @@ export default function LibraryScreen() {
           ) : view === 'lists' ? (
             <ListCard
               entry={item as ListView}
-              width={(width - 40 - 14 * (columns - 1)) / columns}
+              width={cardWidth}
               onOpen={() =>
                 router.push({ pathname: '/list/[id]', params: { id: item.id } })
               }
@@ -562,7 +557,7 @@ export default function LibraryScreen() {
           ) : (
             <UngroupedCard
               item={item as LibraryItem}
-              width={(width - 40 - 14 * (columns - 1)) / columns}
+              width={cardWidth}
               selected={selected.includes(item.id)}
               suggestion={suggestions.find(
                 (entry) => entry.libraryItemId === item.id,
@@ -697,7 +692,7 @@ function SeriesCard({
         {
           width,
           opacity: pressed ? 0.72 : 1,
-          backgroundColor: colors.elevated,
+          backgroundColor: colors.background,
           borderColor: colors.line,
         },
       ]}
@@ -706,8 +701,8 @@ function SeriesCard({
         uri={
           coverItem ? libraryCoverUri(coverItem) : entry.sourceSeries?.coverUrl
         }
-        width={width - 16}
-        radius={9}
+        width={width}
+        radius={3}
       />
       <View style={styles.groupCopy}>
         <YomuText variant="label" numberOfLines={2}>
@@ -754,7 +749,7 @@ function ListCard({
         {
           width,
           opacity: pressed ? 0.72 : 1,
-          backgroundColor: colors.elevated,
+          backgroundColor: colors.background,
           borderColor: colors.line,
         },
       ]}
@@ -762,7 +757,7 @@ function ListCard({
       <View
         style={[
           styles.listCollage,
-          { height: (width - 16) * 1.52, backgroundColor: colors.surface },
+          { height: width * 1.52, backgroundColor: colors.surface },
         ]}
       >
         {covers.slice(0, 3).map((cover, index) => (
@@ -826,7 +821,7 @@ function UngroupedCard({
       ]}
     >
       <Pressable onPress={onRead} onLongPress={onToggle}>
-        <Cover uri={libraryCoverUri(item)} width={width - 16} radius={9} />
+        <Cover uri={libraryCoverUri(item)} width={width} radius={3} />
       </Pressable>
       <Pressable
         accessibilityLabel={selected ? 'Deselect issue' : 'Select issue'}
@@ -1039,7 +1034,8 @@ function ImportSharedListModal({
         <View style={styles.sheetHandle} />
         <YomuText variant="title">Import shared list</YomuText>
         <YomuText muted>
-          Paste a Yomu link or the full YOMU-LIST-1 code someone shared with you.
+          Paste a Yomu link or the full YOMU-LIST-1 code someone shared with
+          you.
         </YomuText>
         <TextInput
           value={code}
@@ -1149,27 +1145,34 @@ function NewListModal({
 
 const styles = StyleSheet.create({
   pinnedSearch: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 8,
     zIndex: 2,
   },
-  content: { paddingHorizontal: 20, paddingBottom: 100 },
-  header: { gap: 18, paddingTop: 14, paddingBottom: 24 },
-  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  content: { paddingHorizontal: 14, paddingBottom: 28 },
+  header: { gap: 12, paddingTop: 8, paddingBottom: 18 },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   continueSection: { gap: 10 },
-  continueCards: { gap: 10, paddingRight: 20 },
+  continueCards: { gap: 10, paddingRight: 14 },
   continueCard: {
-    width: 260,
-    minHeight: 102,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: 118,
+    borderRadius: 2,
+    borderTopWidth: 2,
     padding: 9,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  continueCopy: { flex: 1, gap: 5 },
+  continueCopy: { flex: 1, gap: 6 },
+  resumeKey: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 3,
+  },
   importButton: {
     width: 48,
     height: 48,
@@ -1178,20 +1181,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   search: {
-    height: 50,
-    borderRadius: 16,
+    minHeight: 44,
+    borderRadius: 4,
     borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 15,
   },
-  searchInput: { flex: 1, fontSize: 15 },
-  segmented: { borderRadius: 15, padding: 4, flexDirection: 'row' },
+  searchInput: { flex: 1, fontSize: 13, minHeight: 44 },
+  segmented: { flexDirection: 'row', gap: 4 },
   segment: {
     flex: 1,
-    minHeight: 40,
-    borderRadius: 12,
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 3,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1207,9 +1211,11 @@ const styles = StyleSheet.create({
   },
   statuses: { gap: 8 },
   status: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: 7,
     paddingHorizontal: 13,
-    borderRadius: 99,
+    borderRadius: 4,
     borderWidth: 1,
   },
   selectionBar: {
@@ -1219,18 +1225,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  groupCard: {
-    gap: 9,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 8,
-  },
+  groupCard: { gap: 7, borderRadius: 3 },
   groupCopy: { gap: 3 },
   continue: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     marginTop: 2,
+    minHeight: 44,
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
   listCollage: {
@@ -1239,19 +1241,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  issueCard: { borderRadius: 16, borderWidth: 1, padding: 8, gap: 8 },
+  issueCard: { borderRadius: 3, borderWidth: 0, padding: 0, gap: 7 },
   cardSelect: {
     position: 'absolute',
-    top: 12,
-    right: 12,
-    width: 36,
-    height: 36,
+    top: 2,
+    right: 2,
+    width: 44,
+    height: 44,
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cardActions: {
-    minHeight: 28,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

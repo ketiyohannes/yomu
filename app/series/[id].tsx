@@ -18,6 +18,7 @@ import { deleteLibraryItem } from '@/services/library/storage';
 import { useAppStore } from '@/state/appStore';
 import { fonts, useYomuTheme } from '@/theme/theme';
 import { YomuText } from '@/components/YomuText';
+import { comicGrid } from '@/theme/layout';
 import { Cover } from '@/components/Cover';
 import { InkButton } from '@/components/InkButton';
 
@@ -31,9 +32,8 @@ const SECTIONS: { type: EditionType; label: string }[] = [
 export default function SeriesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useYomuTheme();
-  const { width } = useWindowDimensions();
-  const columns = width >= 760 ? 4 : width >= 520 ? 3 : 2;
-  const cardWidth = (width - 40 - 12 * (columns - 1)) / columns;
+  const { width, fontScale } = useWindowDimensions();
+  const { cardWidth } = comicGrid(width, fontScale);
   const refreshLibrary = useAppStore((state) => state.refreshLibrary);
   const [series, setSeries] = useState<Series>();
   const [items, setItems] = useState<LibraryItem[]>([]);
@@ -186,7 +186,7 @@ export default function SeriesScreen() {
           >
             SERIES
           </YomuText>
-          <YomuText variant="title" style={{ fontSize: 28, lineHeight: 36 }}>
+          <YomuText variant="title" style={{ fontSize: 24, lineHeight: 31 }}>
             {series.name}
           </YomuText>
           <YomuText muted>
@@ -465,7 +465,7 @@ function EditSeriesModal({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 20, paddingBottom: 54, gap: 25 },
+  content: { padding: 14, paddingBottom: 54, gap: 25 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   nav: {
     flexDirection: 'row',
@@ -489,7 +489,7 @@ const styles = StyleSheet.create({
   },
   heroCopy: { flex: 1, gap: 10, paddingBottom: 4 },
   progressCard: {
-    borderRadius: 17,
+    borderRadius: 5,
     padding: 15,
     flexDirection: 'row',
     alignItems: 'center',
@@ -510,16 +510,16 @@ const styles = StyleSheet.create({
   },
   coverPicker: { gap: 10 },
   orderNotice: {
-    borderRadius: 14,
+    borderRadius: 5,
     padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
   },
   section: { gap: 12 },
-  issues: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  issues: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   issue: {
-    borderRadius: 16,
+    borderRadius: 5,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 8,
     alignItems: 'flex-start',
@@ -552,7 +552,7 @@ const styles = StyleSheet.create({
   },
   input: {
     minHeight: 49,
-    borderRadius: 14,
+    borderRadius: 5,
     borderWidth: 1,
     paddingHorizontal: 14,
     fontSize: 15,

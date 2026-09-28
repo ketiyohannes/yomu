@@ -42,13 +42,17 @@ function downloadFileName(
   title: string,
 ) {
   if (suggested?.trim()) return suggested.trim();
-  const extension =
-    mimeType?.includes('pdf') ? 'pdf' :
-    mimeType?.includes('7z') ? '7z' :
-    mimeType?.includes('epub') ? 'epub' :
-    mimeType?.includes('rar') ? 'cbr' :
-    mimeType?.includes('zip') ? 'cbz' :
-    'download';
+  const extension = mimeType?.includes('pdf')
+    ? 'pdf'
+    : mimeType?.includes('7z')
+      ? '7z'
+      : mimeType?.includes('epub')
+        ? 'epub'
+        : mimeType?.includes('rar')
+          ? 'cbr'
+          : mimeType?.includes('zip')
+            ? 'cbz'
+            : 'download';
   return `${title}.${extension}`;
 }
 
@@ -202,7 +206,10 @@ export default function ComicDetailsScreen() {
         setExternalHost(option);
         return;
       }
-      const description = describeDownloadError(caught, 'Please try another link.');
+      const description = describeDownloadError(
+        caught,
+        'Please try another link.',
+      );
       Alert.alert(
         description.title,
         description.message,
@@ -364,7 +371,8 @@ export default function ComicDetailsScreen() {
         Alert.alert(
           description.title,
           description.message,
-          description.kind === 'forbidden' || description.kind === 'verification'
+          description.kind === 'forbidden' ||
+            description.kind === 'verification'
             ? [
                 { text: 'Choose another copy', style: 'cancel' },
                 {
@@ -411,10 +419,7 @@ export default function ComicDetailsScreen() {
         caught,
         'The archive could not be read.',
       );
-      Alert.alert(
-        description.title,
-        description.message,
-      );
+      Alert.alert(description.title, description.message);
     }
   };
 
@@ -462,7 +467,7 @@ export default function ComicDetailsScreen() {
               {details.publisher.toUpperCase()}
               {details.year ? ` · ${details.year}` : ''}
             </YomuText>
-            <YomuText variant="title" style={{ fontSize: 27, lineHeight: 35 }}>
+            <YomuText variant="title" style={{ fontSize: 24, lineHeight: 31 }}>
               {details.title}
             </YomuText>
             <View style={styles.meta}>
@@ -528,7 +533,7 @@ export default function ComicDetailsScreen() {
           </View>
         ) : null}
         <View style={styles.downloads}>
-          <YomuText variant="title" style={{ fontSize: 21 }}>
+          <YomuText variant="title" style={{ fontSize: 18 }}>
             Choose a copy
           </YomuText>
           {details.downloadOptions.some((option) =>
@@ -675,7 +680,8 @@ export default function ComicDetailsScreen() {
           <View style={styles.importCopy}>
             <YomuText variant="label">Already have the file?</YomuText>
             <YomuText variant="caption" muted>
-              Import an archive, PDF, EPUB, 7z, or image file. Select all RAR volumes together for multipart comics.
+              Import an archive, PDF, EPUB, 7z, or image file. Select all RAR
+              volumes together for multipart comics.
             </YomuText>
           </View>
           <InkButton
@@ -721,7 +727,10 @@ export default function ComicDetailsScreen() {
             await passwordImport.retry(password);
             setPasswordImport(undefined);
             refreshLibrary();
-            Alert.alert('Added to your library', 'The protected archive is ready to read.');
+            Alert.alert(
+              'Added to your library',
+              'The protected archive is ready to read.',
+            );
           } catch (retryError) {
             const description = describeDownloadError(
               retryError,
@@ -739,7 +748,7 @@ export default function ComicDetailsScreen() {
 
 const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 48,
     gap: 28,
@@ -774,7 +783,7 @@ const styles = StyleSheet.create({
   downloads: { gap: 12 },
   option: {
     minHeight: 72,
-    borderRadius: 17,
+    borderRadius: 5,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 12,
     flexDirection: 'row',
@@ -807,21 +816,21 @@ const styles = StyleSheet.create({
   downloadOnly: {
     width: 40,
     height: 38,
-    borderRadius: 19,
+    borderRadius: 5,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   importCard: {
     padding: 16,
-    borderRadius: 18,
+    borderRadius: 5,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   runCard: {
     padding: 15,
-    borderRadius: 18,
+    borderRadius: 5,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,

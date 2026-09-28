@@ -18,7 +18,7 @@ export function ComicCard({
   onAddToList?: () => void;
 }) {
   const { colors } = useYomuTheme();
-  const coverWidth = width - 16;
+  const coverWidth = width;
   return (
     <PressableScale
       onPress={onPress}
@@ -26,13 +26,25 @@ export function ComicCard({
         styles.card,
         {
           width,
-          backgroundColor: colors.elevated,
+          backgroundColor: colors.background,
           borderColor: colors.line,
         },
       ]}
     >
       <View style={[styles.coverShadow, { shadowColor: colors.shadow }]}>
-        <Cover uri={comic.coverUrl} width={coverWidth} radius={9} />
+        <Cover uri={comic.coverUrl} width={coverWidth} radius={3} />
+        {onAddToList ? (
+          <View style={styles.coverAction}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={`Add ${comic.title} to a list`}
+              onPress={onAddToList}
+              style={[styles.add, { backgroundColor: colors.elevated }]}
+            >
+              <Ionicons name="list-outline" size={17} color={colors.ink} />
+            </PressableScale>
+          </View>
+        ) : null}
       </View>
       <View style={styles.footer}>
         <View style={styles.copy}>
@@ -44,16 +56,6 @@ export function ComicCard({
             {comic.year ? ` · ${comic.year}` : ''}
           </YomuText>
         </View>
-        {onAddToList ? (
-          <PressableScale
-            accessibilityLabel={`Add ${comic.title} to a list`}
-            onPress={onAddToList}
-            hitSlop={8}
-            style={[styles.add, { backgroundColor: colors.mossSoft }]}
-          >
-            <Ionicons name="list-outline" size={17} color={colors.moss} />
-          </PressableScale>
-        ) : null}
       </View>
     </PressableScale>
   );
@@ -62,23 +64,24 @@ export function ComicCard({
 const styles = StyleSheet.create({
   card: {
     gap: 6,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 8,
+    borderRadius: 3,
+    borderWidth: 0,
+    padding: 0,
   },
   coverShadow: {
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 7 },
-    elevation: 4,
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
-  title: { marginTop: 3, minHeight: 36 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  copy: { flex: 1 },
+  title: { marginTop: 3, minHeight: 32, fontSize: 11, lineHeight: 16 },
+  footer: { gap: 4 },
+  copy: { gap: 2 },
+  coverAction: { position: 'absolute', top: 3, right: 3 },
   add: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },

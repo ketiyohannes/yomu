@@ -21,6 +21,7 @@ import { getComicsSource } from '@/services/getComics/GetComicsSource';
 import { useAppStore } from '@/state/appStore';
 import { useYomuTheme } from '@/theme/theme';
 import { Cover } from '@/components/Cover';
+import { comicGrid } from '@/theme/layout';
 import { ComicCard } from '@/components/ComicCard';
 import { EmptyState } from '@/components/EmptyState';
 import { InkButton } from '@/components/InkButton';
@@ -28,7 +29,7 @@ import { YomuText } from '@/components/YomuText';
 
 export default function SourceSeriesScreen() {
   const { colors } = useYomuTheme();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const { id } = useLocalSearchParams<{ id: string }>();
   const refreshLibrary = useAppStore((state) => state.refreshLibrary);
   const [series, setSeries] = useState<SourceSeries>();
@@ -37,9 +38,7 @@ export default function SourceSeriesScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string>();
   const discoveredOnce = useRef(false);
-  const columns = width >= 760 ? 4 : width >= 520 ? 3 : 2;
-  const gutter = 18;
-  const cardWidth = Math.floor((width - 40 - gutter * (columns - 1)) / columns);
+  const { columns, gap: gutter, cardWidth } = comicGrid(width, fontScale);
 
   const load = useCallback(async () => {
     const [result, libraryItems] = await Promise.all([
@@ -169,7 +168,7 @@ export default function SourceSeriesScreen() {
             {series.publisher.toUpperCase()}
             {series.startYear ? ` · ${series.startYear}` : ''}
           </YomuText>
-          <YomuText variant="hero" style={{ fontSize: 29, lineHeight: 36 }}>
+          <YomuText variant="hero" style={{ fontSize: 24, lineHeight: 31 }}>
             {series.name}
           </YomuText>
           <YomuText muted>
@@ -204,7 +203,7 @@ export default function SourceSeriesScreen() {
           {error}
         </YomuText>
       ) : null}
-      <YomuText variant="title" style={{ fontSize: 21 }}>
+      <YomuText variant="title" style={{ fontSize: 18 }}>
         Issues
       </YomuText>
     </View>
@@ -274,7 +273,7 @@ export default function SourceSeriesScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingBottom: 40 },
+  content: { paddingHorizontal: 14, paddingBottom: 40 },
   header: { gap: 22, paddingTop: 12, paddingBottom: 26 },
   nav: {
     flexDirection: 'row',

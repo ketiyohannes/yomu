@@ -16,7 +16,8 @@ Yomu is a private, Android-first comic library for browsing GetComics, downloadi
 - Custom reading lists with shared comic files/progress and drag-to-reorder reading order.
 - Full-screen paged reader with pinch/double-tap zoom, page jump, hidden controls, and automatic progress.
 - Cover-led issue cards in Discover and Library, saved local library thumbnails, a Continue reading shelf, and reusable extracted-page caches.
-- Off-white and muted charcoal themes with system/light/dark selection, stronger Noto Serif typography, and a restrained Japanese reading-room design.
+- Instrument × Archive mobile design: pale paper/olive light mode, deep olive dark mode, orange actions, compact DM Sans typography, circular header tools, and outline tab navigation. System/light/dark selection is preserved.
+- Adaptive three-column phone cover grids (fewer columns with larger text), pinned search, and segmented download/reading progress. Drag the reader progress bar or use its accessibility actions to jump pages.
 
 ## Run locally
 
@@ -73,3 +74,16 @@ GetComics is an HTML source rather than a stable API. Parser fixtures protect th
 Read now works for standard CBZ/ZIP files on direct hosts that support HTTP byte ranges. It fetches the current page and a small look-ahead cache, verifies each page against the archive CRC, and saves the full archive through the same download job shown in Downloads. When that job finishes, the reader switches to local pages at the current page. Reopening the issue uses its saved archive and extracted-page cache. CBR/RAR, ZIP64, encrypted, multipart, or non-range downloads continue through the normal full-download path. Password-protected RAR files prompt for their password, and multipart RAR volumes can be imported together from the Android document picker. The Wi-Fi-only preference applies to both page fetching and the background archive download.
 
 Yomu does not infer that a run is complete. Publication year can inform a suggestion but never assigns a comic without confirmation. User-confirmed grouping remains authoritative.
+
+## Mobile design release · 0.1.1
+
+The orange mobile concept is implemented in the Android app. Import files or image folders with the header plus key; settings uses the adjacent circular key. The reader starts with controls hidden; tap once to reveal page controls and the segmented scrubber. Search GetComics still submits explicitly, while library search filters as you type. Download, grouping, sharing, and archive behavior are retained.
+
+Build the same ARM64 release used for personal phone testing (with Android SDK and JDK 17 configured):
+
+```sh
+cd android
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true
+```
+
+The release APK includes its JavaScript bundle and runs without Metro. It retains the existing personal signing key for installation over the previous release. UI changes were typechecked and the regression suite passed; physical-device visual and gesture testing still needs a connected phone.

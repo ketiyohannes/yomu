@@ -18,6 +18,7 @@ import { libraryRepository } from '@/data/SQLiteLibraryRepository';
 import { getComicsSource } from '@/services/getComics/GetComicsSource';
 import { useYomuTheme, fonts } from '@/theme/theme';
 import { YomuText } from '@/components/YomuText';
+import { comicGrid } from '@/theme/layout';
 import { ComicCard } from '@/components/ComicCard';
 import { EmptyState } from '@/components/EmptyState';
 import { PressableScale } from '@/components/PressableScale';
@@ -26,10 +27,8 @@ const FILTERS = ['All', 'Marvel', 'DC', 'Image'] as const;
 
 export default function SearchScreen() {
   const { colors } = useYomuTheme();
-  const { width } = useWindowDimensions();
-  const columns = width >= 760 ? 4 : width >= 520 ? 3 : 2;
-  const gutter = 18;
-  const cardWidth = Math.floor((width - 40 - gutter * (columns - 1)) / columns);
+  const { width, fontScale } = useWindowDimensions();
+  const { columns, gap: gutter, cardWidth } = comicGrid(width, fontScale);
   const [query, setQuery] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('All');
@@ -150,7 +149,9 @@ export default function SearchScreen() {
   const header = (
     <View style={styles.header}>
       <View style={styles.intro}>
-        <YomuText variant="hero">Discover</YomuText>
+        <YomuText variant="hero" style={{ fontSize: 24 }}>
+          Search
+        </YomuText>
       </View>
       {!activeQuery && (
         <FlatList
@@ -185,7 +186,7 @@ export default function SearchScreen() {
       )}
       <View style={styles.sectionRow}>
         <View style={{ flex: 1 }}>
-          <YomuText variant="title" style={{ fontSize: 21 }}>
+          <YomuText variant="title" style={{ fontSize: 16 }}>
             {activeQuery
               ? `Results for “${activeQuery}”`
               : filter === 'All'
@@ -210,13 +211,6 @@ export default function SearchScreen() {
           { backgroundColor: colors.elevated, borderColor: colors.line },
         ]}
       >
-          <PressableScale
-          accessibilityLabel="Search GetComics"
-          hitSlop={8}
-          onPress={submitSearch}
-        >
-          <Ionicons name="search-outline" size={19} color={colors.moss} />
-        </PressableScale>
         <TextInput
           value={query}
           onChangeText={setQuery}
@@ -229,8 +223,24 @@ export default function SearchScreen() {
             { color: colors.ink, fontFamily: fonts.regular },
           ]}
         />
+        <PressableScale
+          accessibilityLabel="Search GetComics"
+          onPress={submitSearch}
+          style={[styles.searchKey, { backgroundColor: colors.accent }]}
+        >
+          <Ionicons name="search-outline" size={18} color={colors.onAccent} />
+        </PressableScale>
         {query ? (
-          <Pressable accessibilityLabel="Clear search" onPress={clearSearch}>
+          <Pressable
+            accessibilityLabel="Clear search"
+            onPress={clearSearch}
+            style={{
+              minWidth: 44,
+              minHeight: 44,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
             <Ionicons name="close-circle" size={19} color={colors.faintInk} />
           </Pressable>
         ) : null}
@@ -257,7 +267,7 @@ export default function SearchScreen() {
           style={styles.results}
           contentContainerStyle={styles.content}
           columnWrapperStyle={columns > 1 ? { gap: gutter } : undefined}
-          ItemSeparatorComponent={() => <View style={{ height: 28 }} />}
+          ItemSeparatorComponent={() => <View style={{ height: 18 }} />}
           ListHeaderComponent={header}
           ListEmptyComponent={
             <EmptyState
@@ -411,14 +421,20 @@ function SearchListPicker({
               onChangeText={setName}
               placeholder="List name"
               placeholderTextColor={colors.faintInk}
-              style={[styles.modalInput, { color: colors.ink, borderColor: colors.line }]}
+              style={[
+                styles.modalInput,
+                { color: colors.ink, borderColor: colors.line },
+              ]}
             />
             <TextInput
               value={description}
               onChangeText={setDescription}
               placeholder="Description (optional)"
               placeholderTextColor={colors.faintInk}
-              style={[styles.modalInput, { color: colors.ink, borderColor: colors.line }]}
+              style={[
+                styles.modalInput,
+                { color: colors.ink, borderColor: colors.line },
+              ]}
             />
             <Pressable
               onPress={() => void create()}
@@ -430,7 +446,9 @@ function SearchListPicker({
             >
               <YomuText
                 variant="label"
-                style={{ color: name.trim() ? colors.background : colors.faintInk }}
+                style={{
+                  color: name.trim() ? colors.background : colors.faintInk,
+                }}
               >
                 Create and add comic
               </YomuText>
@@ -446,30 +464,39 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   results: { flex: 1 },
   pinnedSearch: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 8,
     zIndex: 2,
   },
-  content: { paddingHorizontal: 20, paddingBottom: 32 },
-  header: { paddingTop: 14, paddingBottom: 24, gap: 16 },
+  content: { paddingHorizontal: 14, paddingBottom: 32 },
+  header: { paddingTop: 14, paddingBottom: 18, gap: 12 },
   intro: { gap: 8, maxWidth: 520 },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 52,
-    paddingHorizontal: 16,
-    borderRadius: 16,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: 4,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 10,
   },
-  input: { flex: 1, fontSize: 15, height: 50 },
+  input: { flex: 1, fontSize: 13, minHeight: 44 },
+  searchKey: {
+    width: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 3,
+  },
   filters: { gap: 9 },
   filter: {
     borderWidth: 1,
-    borderRadius: 99,
-    paddingHorizontal: 16,
+    borderRadius: 4,
+    paddingHorizontal: 10,
     paddingVertical: 9,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   sectionRow: {
     flexDirection: 'row',
@@ -491,7 +518,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderRadius: 99,
+    borderRadius: 4,
     paddingVertical: 12,
     paddingHorizontal: 18,
     marginTop: 32,

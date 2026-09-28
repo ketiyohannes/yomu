@@ -10,26 +10,26 @@ type Props = TextProps & {
 export function YomuText({ variant = 'body', muted, style, ...props }: Props) {
   const { colors } = useYomuTheme();
   const presets = {
-    body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 23 },
+    body: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 20 },
     label: {
       fontFamily: fonts.medium,
-      fontSize: 13,
-      lineHeight: 18,
-      letterSpacing: 0.45,
+      fontSize: 12,
+      lineHeight: 17,
+      letterSpacing: 0.15,
     },
     title: {
       fontFamily: fonts.semibold,
-      fontSize: 24,
-      lineHeight: 32,
+      fontSize: 22,
+      lineHeight: 29,
       letterSpacing: -0.4,
     },
     hero: {
       fontFamily: fonts.semibold,
-      fontSize: 34,
-      lineHeight: 42,
+      fontSize: 26,
+      lineHeight: 33,
       letterSpacing: -1,
     },
-    caption: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
+    caption: { fontFamily: fonts.medium, fontSize: 10, lineHeight: 15 },
   } as const;
   return (
     <Text

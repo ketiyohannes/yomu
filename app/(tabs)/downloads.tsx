@@ -22,6 +22,7 @@ import { YomuText } from '@/components/YomuText';
 import { Cover } from '@/components/Cover';
 import { EmptyState } from '@/components/EmptyState';
 import { InkButton } from '@/components/InkButton';
+import { SegmentedProgress } from '@/components/SegmentedProgress';
 import { PasswordPrompt } from '@/components/PasswordPrompt';
 
 function fileSize(bytes?: number) {
@@ -83,10 +84,7 @@ export default function DownloadsScreen() {
         error,
         'Could not restart the download.',
       );
-      Alert.alert(
-        description.title,
-        description.message,
-      );
+      Alert.alert(description.title, description.message);
     }
   };
 
@@ -102,10 +100,15 @@ export default function DownloadsScreen() {
       refreshLibrary();
       await reconcile();
     } catch (caught) {
-      const message = caught instanceof Error
-        ? caught.message
-        : 'Yomu cannot read this file yet.';
-      await libraryRepository.saveDownload({ ...job, readable: false, error: message });
+      const message =
+        caught instanceof Error
+          ? caught.message
+          : 'Yomu cannot read this file yet.';
+      await libraryRepository.saveDownload({
+        ...job,
+        readable: false,
+        error: message,
+      });
       await reconcile();
       Alert.alert('File saved; unable to open', message);
     }
@@ -140,7 +143,7 @@ export default function DownloadsScreen() {
 
   return (
     <ScrollView
-      style={{ backgroundColor: colors.background }}
+      style={{ backgroundColor: colors.background, flex: 1 }}
       contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl
@@ -154,7 +157,7 @@ export default function DownloadsScreen() {
       }
     >
       <View style={styles.intro}>
-        <YomuText variant="hero" style={{ fontSize: 31 }}>
+        <YomuText variant="hero" style={{ fontSize: 24 }}>
           Downloads
         </YomuText>
         <YomuText muted>
@@ -182,12 +185,12 @@ export default function DownloadsScreen() {
         <EmptyState
           icon="arrow-down-circle-outline"
           title="No downloads yet"
-          message="Choose a direct copy in Discover. Browser downloads can be imported from your Library."
+          message="Choose a direct copy in Search. Browser downloads can be imported from your Library."
           action={
             <InkButton
               label="Browse comics"
               icon="compass-outline"
-              onPress={() => router.replace('/')}
+              onPress={() => router.replace('/search')}
             />
           }
         />
@@ -266,7 +269,7 @@ function DownloadRow({
         onPress={onOpenDetails}
         accessibilityLabel={onOpenDetails ? 'Open comic details' : undefined}
       >
-        <Cover uri={job.coverUrl} width={58} />
+        <Cover uri={job.coverUrl} width={40} radius={3} />
       </Pressable>
       <View style={styles.jobCopy}>
         {onOpenDetails ? (
@@ -297,7 +300,9 @@ function DownloadRow({
                   ? /password|encrypted/i.test(job.error ?? '')
                     ? 'Downloaded · password required to read'
                     : 'Downloaded · reader unavailable'
-                  : job.readable ? 'Downloaded · added to library' : 'Downloaded'
+                  : job.readable
+                    ? 'Downloaded · added to library'
+                    : 'Downloaded'
                 : (job.error ?? job.state)}
         </YomuText>
         {needsAnotherCopy && job.sourcePageUrl ? (
@@ -328,7 +333,10 @@ function DownloadRow({
             <YomuText variant="caption" muted>
               Your file is saved on this device. {job.error}
             </YomuText>
-            <Pressable onPress={onTryReading} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Pressable
+              onPress={onTryReading}
+              style={{ minHeight: 44, justifyContent: 'center' }}
+            >
               <YomuText variant="caption" style={{ color: colors.moss }}>
                 Try opening saved file →
               </YomuText>
@@ -336,17 +344,10 @@ function DownloadRow({
           </>
         ) : null}
         {active ? (
-          <View style={[styles.track, { backgroundColor: colors.surface }]}>
-            <View
-              style={[
-                styles.fill,
-                {
-                  backgroundColor: colors.moss,
-                  width: `${Math.max(3, job.progress * 100)}%`,
-                },
-              ]}
-            />
-          </View>
+          <SegmentedProgress
+            progress={job.progress}
+            label="Download progress"
+          />
         ) : null}
       </View>
       <View
@@ -354,9 +355,7 @@ function DownloadRow({
           styles.stateIcon,
           {
             backgroundColor:
-              job.state === 'failed'
-                ? `${colors.danger}20`
-                : colors.mossSoft,
+              job.state === 'failed' ? `${colors.danger}20` : colors.mossSoft,
           },
         ]}
       >
@@ -367,7 +366,11 @@ function DownloadRow({
         />
       </View>
       {active ? (
-        <Pressable onPress={onCancel} style={styles.action}>
+        <Pressable
+          accessibilityLabel="Cancel download"
+          onPress={onCancel}
+          style={styles.action}
+        >
           <Ionicons
             name="close-outline"
             size={21}
@@ -376,7 +379,11 @@ function DownloadRow({
         </Pressable>
       ) : job.state === 'failed' || job.state === 'cancelled' ? (
         needsAnotherCopy ? null : (
-          <Pressable onPress={onRetry} style={styles.action}>
+          <Pressable
+            accessibilityLabel="Retry download"
+            onPress={onRetry}
+            style={styles.action}
+          >
             <Ionicons name="refresh" size={19} color={colors.ink} />
           </Pressable>
         )
@@ -386,10 +393,10 @@ function DownloadRow({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 20, paddingBottom: 60, gap: 24 },
-  intro: { paddingTop: 18, gap: 5 },
+  content: { padding: 14, paddingBottom: 32, gap: 16 },
+  intro: { paddingTop: 8, gap: 5 },
   wifi: {
-    borderRadius: 18,
+    borderRadius: 4,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
@@ -405,7 +412,7 @@ const styles = StyleSheet.create({
   jobs: { gap: 11 },
   job: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 17,
+    borderRadius: 3,
     padding: 10,
     flexDirection: 'row',
     alignItems: 'center',
@@ -415,11 +422,16 @@ const styles = StyleSheet.create({
   stateIcon: {
     width: 35,
     height: 35,
-    borderRadius: 18,
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  action: { padding: 5 },
+  action: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   track: { height: 3, borderRadius: 2, overflow: 'hidden', marginTop: 4 },
   fill: { height: 3, borderRadius: 2 },
 });

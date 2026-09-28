@@ -82,8 +82,8 @@ export default function SettingsScreen() {
         <View style={{ width: 43 }} />
       </View>
       <View style={styles.heading}>
-        <YomuText variant="hero" style={{ fontSize: 31 }}>
-          A softer reading room.
+        <YomuText variant="hero" style={{ fontSize: 24 }}>
+          Your reading room.
         </YomuText>
         <YomuText muted>
           Make Yomu comfortable for your eyes and your connection.
@@ -166,7 +166,7 @@ export default function SettingsScreen() {
       <View style={[styles.about, { borderColor: colors.line }]}>
         <YomuText variant="label">Yomu · 読む</YomuText>
         <YomuText variant="caption" muted>
-          Version 0.1 · A private library on your device.
+          Version 0.1.1 · A private library on your device.
         </YomuText>
       </View>
     </ScrollView>
@@ -202,7 +202,7 @@ function SettingSection({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 20, paddingBottom: 48, gap: 30 },
+  content: { padding: 14, paddingBottom: 48, gap: 22 },
   nav: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -222,7 +222,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 88,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 5,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
   },
   cacheCard: {
     padding: 14,
-    borderRadius: 16,
+    borderRadius: 5,
     borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
