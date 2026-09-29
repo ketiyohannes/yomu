@@ -160,6 +160,31 @@ const MIGRATIONS = [
   `
   ALTER TABLE library_items ADD COLUMN local_cover_uri TEXT;
   `,
+  `
+  CREATE TABLE IF NOT EXISTS reading_list_source_items (
+    list_id TEXT NOT NULL REFERENCES reading_lists(id) ON DELETE CASCADE,
+    source_id TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    cover_url TEXT,
+    publisher TEXT NOT NULL,
+    published_year INTEGER,
+    issue_label TEXT,
+    issue_number REAL,
+    edition_type TEXT NOT NULL DEFAULT 'issue',
+    position INTEGER NOT NULL,
+    PRIMARY KEY (list_id, source_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_reading_list_source_id
+    ON reading_list_source_items(source_id);
+  `,
+  `
+  ALTER TABLE downloads ADD COLUMN file_name TEXT;
+  ALTER TABLE downloads ADD COLUMN mime_type TEXT;
+  ALTER TABLE downloads ADD COLUMN detected_format TEXT;
+  ALTER TABLE downloads ADD COLUMN readable INTEGER;
+  ALTER TABLE library_items ADD COLUMN file_format TEXT;
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
@@ -175,14 +200,20 @@ export function getDatabase() {
           applied_at TEXT NOT NULL
         );
       `);
-      const rows = await db.getAllAsync<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
+      const rows = await db.getAllAsync<{ version: number }>(
+        'SELECT version FROM schema_migrations ORDER BY version',
+      );
       const applied = new Set(rows.map((row) => row.version));
       for (let index = 0; index < MIGRATIONS.length; index += 1) {
         const version = index + 1;
         if (applied.has(version)) continue;
         await db.withTransactionAsync(async () => {
           await db.execAsync(MIGRATIONS[index]);
-          await db.runAsync('INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)', version, new Date().toISOString());
+          await db.runAsync(
+            'INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)',
+            version,
+            new Date().toISOString(),
+          );
         });
       }
       return db;

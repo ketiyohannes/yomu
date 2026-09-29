@@ -1,100 +1,114 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import type { ComicSummary, SourceSeries } from '@/domain/models';
-import { getComicsSource } from '@/services/getComics/GetComicsSource';
+import type { ComicSummary, ReadingList } from '@/domain/models';
 import { libraryRepository } from '@/data/SQLiteLibraryRepository';
-import { useAppStore } from '@/state/appStore';
+import { getComicsSource } from '@/services/getComics/GetComicsSource';
 import { useYomuTheme, fonts } from '@/theme/theme';
 import { YomuText } from '@/components/YomuText';
+import { comicGrid } from '@/theme/layout';
 import { ComicCard } from '@/components/ComicCard';
-import { Cover } from '@/components/Cover';
 import { EmptyState } from '@/components/EmptyState';
+import { PressableScale } from '@/components/PressableScale';
 
 const FILTERS = ['All', 'Marvel', 'DC', 'Image'] as const;
-type ResultMode = 'series' | 'issues';
-type SearchResult = { kind: 'series'; series: SourceSeries } | { kind: 'issue'; comic: ComicSummary };
 
 export default function SearchScreen() {
   const { colors } = useYomuTheme();
-  const { width } = useWindowDimensions();
-  const refreshLibrary = useAppStore((state) => state.refreshLibrary);
-  const columns = width >= 760 ? 4 : width >= 520 ? 3 : 2;
-  const gutter = 18;
-  const cardWidth = Math.floor((width - 40 - gutter * (columns - 1)) / columns);
+  const { width, fontScale } = useWindowDimensions();
+  const { columns, gap: gutter, cardWidth } = comicGrid(width, fontScale);
   const [query, setQuery] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('All');
-  const [mode, setMode] = useState<ResultMode>('series');
   const [items, setItems] = useState<ComicSummary[]>([]);
-  const [groups, setGroups] = useState<SourceSeries[]>([]);
-  const [ungrouped, setUngrouped] = useState<ComicSummary[]>([]);
   const [page, setPage] = useState(1);
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [grouping, setGrouping] = useState(false);
-  const [discoveringSeriesId, setDiscoveringSeriesId] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string>();
-
-  const identifyRuns = useCallback(async (searchItems: ComicSummary[]) => {
-    setGrouping(true);
-    try {
-      const result = await getComicsSource.groupIssues(searchItems);
-      const saved = await Promise.all(result.groups.map((candidate) => libraryRepository.saveSourceSeries(candidate)));
-      setGroups(saved);
-      setUngrouped(result.ungrouped);
-    } finally {
-      setGrouping(false);
-    }
-  }, []);
+  const [listComic, setListComic] = useState<ComicSummary>();
 
   useEffect(() => {
-    void getComicsSource.browse(1).then((result) => {
-      setItems(result.items);
-      setPage(result.page);
-      setHasNext(result.hasNextPage);
-    }).catch((caught) => setError(caught instanceof Error ? caught.message : 'GetComics could not be reached.')).finally(() => setLoading(false));
+    void getComicsSource
+      .browse(1)
+      .then((result) => {
+        setItems(result.items);
+        setPage(result.page);
+        setHasNext(result.hasNextPage);
+      })
+      .catch((caught) =>
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'GetComics could not be reached.',
+        ),
+      )
+      .finally(() => setLoading(false));
   }, []);
 
-  const load = useCallback(async (nextPage = 1, append = false, requestedQuery = activeQuery) => {
-    if (!append) setLoading(true);
-    setError(undefined);
-    try {
-      const result = requestedQuery
-        ? await getComicsSource.search(requestedQuery, nextPage)
-        : await getComicsSource.browse(nextPage, filter === 'All' ? undefined : filter);
-      const merged = append
-        ? [...items, ...result.items.filter((item) => !items.some((old) => old.id === item.id))]
-        : result.items;
-      setItems(merged);
-      setPage(result.page);
-      setHasNext(result.hasNextPage);
-      if (requestedQuery) await identifyRuns(merged);
-      else {
-        setGroups([]);
-        setUngrouped([]);
+  const load = useCallback(
+    async (nextPage = 1, append = false, requestedQuery = activeQuery) => {
+      if (!append) setLoading(true);
+      setError(undefined);
+      try {
+        const result = requestedQuery
+          ? await getComicsSource.search(requestedQuery, nextPage)
+          : await getComicsSource.browse(
+              nextPage,
+              filter === 'All' ? undefined : filter,
+            );
+        const merged = append
+          ? [
+              ...items,
+              ...result.items.filter(
+                (item) => !items.some((old) => old.id === item.id),
+              ),
+            ]
+          : result.items;
+        setItems(merged);
+        setPage(result.page);
+        setHasNext(result.hasNextPage);
+      } catch (caught) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'GetComics could not be reached.',
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'GetComics could not be reached.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [activeQuery, filter, identifyRuns, items]);
+    },
+    [activeQuery, filter, items],
+  );
 
   const submitSearch = () => {
     const next = query.trim();
+    if (!next) {
+      clearSearch();
+      return;
+    }
+    setLoading(true);
+    setItems([]);
     setActiveQuery(next);
-    setMode('series');
     void load(1, false, next);
   };
 
   const clearSearch = () => {
     setQuery('');
     setActiveQuery('');
-    setMode('series');
     void load(1, false, '');
   };
 
@@ -102,128 +116,455 @@ export default function SearchScreen() {
     setFilter(next);
     setQuery('');
     setActiveQuery('');
-    setGroups([]);
-    setUngrouped([]);
     setError(undefined);
     setLoading(true);
     void (async () => {
       try {
-        const result = await getComicsSource.browse(1, next === 'All' ? undefined : next);
+        const result = await getComicsSource.browse(
+          1,
+          next === 'All' ? undefined : next,
+        );
         setItems(result.items);
         setPage(result.page);
         setHasNext(result.hasNextPage);
       } catch (caught) {
-        setError(caught instanceof Error ? caught.message : 'GetComics could not be reached.');
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'GetComics could not be reached.',
+        );
       } finally {
         setLoading(false);
       }
     })();
   };
 
-  const openIssue = (comic: ComicSummary) => router.push({ pathname: '/comic/[id]', params: { id: comic.id, url: comic.sourceUrl } });
-  const openSeries = (series: SourceSeries) => router.push({ pathname: '/source-series/[id]', params: { id: series.id } });
-  const toggleBookmark = async (series: SourceSeries) => {
-    const updated = await libraryRepository.setSourceSeriesBookmarked(series.id, !series.bookmarkedAt);
-    setGroups((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
-    refreshLibrary();
-    if (updated.bookmarkedAt) {
-      setDiscoveringSeriesId(updated.id);
-      try {
-        const discovered = await getComicsSource.discoverSeries(updated.sourceKey, updated.name);
-        if (discovered) {
-          const saved = await libraryRepository.saveSourceSeries(discovered);
-          setGroups((current) => current.map((entry) => entry.id === saved.id ? saved : entry));
-          refreshLibrary();
-        }
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : 'The bookmark was saved, but matching issues could not be loaded yet.');
-      } finally {
-        setDiscoveringSeriesId(undefined);
-      }
-    }
-  };
-
-  const results = useMemo<SearchResult[]>(() => {
-    if (!activeQuery || mode === 'issues') return items.map((comic) => ({ kind: 'issue', comic }));
-    return [
-      ...groups.map((series) => ({ kind: 'series' as const, series })),
-      ...ungrouped.map((comic) => ({ kind: 'issue' as const, comic })),
-    ];
-  }, [activeQuery, groups, items, mode, ungrouped]);
+  const openIssue = (comic: ComicSummary) =>
+    router.push({
+      pathname: '/comic/[id]',
+      params: { id: comic.id, url: comic.sourceUrl },
+    });
+  const results = items;
 
   const header = (
     <View style={styles.header}>
       <View style={styles.intro}>
-        <YomuText variant="hero">Discover</YomuText>
+        <YomuText variant="hero" style={{ fontSize: 24 }}>
+          Search
+        </YomuText>
       </View>
-      {!activeQuery ? <FlatList horizontal showsHorizontalScrollIndicator={false} data={FILTERS} keyExtractor={(item) => item} contentContainerStyle={styles.filters} renderItem={({ item }) => {
-        const active = item === filter;
-        return <Pressable onPress={() => selectFilter(item)} style={[styles.filter, { backgroundColor: active ? colors.mossSoft : 'transparent', borderColor: active ? colors.mossSoft : colors.line }]}><YomuText variant="label" style={{ color: active ? colors.moss : colors.secondaryInk }}>{item}</YomuText></Pressable>;
-      }} /> : <View style={[styles.segmented, { backgroundColor: colors.surface }]}>{(['series', 'issues'] as ResultMode[]).map((entry) => <Pressable key={entry} onPress={() => setMode(entry)} style={[styles.segment, mode === entry && { backgroundColor: colors.elevated }]}><YomuText variant="label" style={{ color: mode === entry ? colors.ink : colors.secondaryInk }}>{entry === 'series' ? 'Series' : 'Issues'}</YomuText></Pressable>)}</View>}
+      {!activeQuery && (
+        <FlatList
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          data={FILTERS}
+          keyExtractor={(item) => item}
+          contentContainerStyle={styles.filters}
+          renderItem={({ item }) => {
+            const active = item === filter;
+            return (
+              <PressableScale
+                onPress={() => selectFilter(item)}
+                style={[
+                  styles.filter,
+                  {
+                    backgroundColor: active ? colors.mossSoft : 'transparent',
+                    borderColor: active ? colors.mossSoft : colors.line,
+                  },
+                ]}
+              >
+                <YomuText
+                  variant="label"
+                  style={{ color: active ? colors.moss : colors.secondaryInk }}
+                >
+                  {item}
+                </YomuText>
+              </PressableScale>
+            );
+          }}
+        />
+      )}
       <View style={styles.sectionRow}>
-        <View style={{ flex: 1 }}><YomuText variant="title" style={{ fontSize: 21 }}>{activeQuery ? `Results for “${activeQuery}”` : filter === 'All' ? 'New arrivals' : filter}</YomuText>{grouping ? <ActivityIndicator size="small" color={colors.moss} style={{ alignSelf: 'flex-start', marginTop: 6 }} /> : null}</View>
-        {results.length ? <YomuText variant="caption" muted>{results.length} shown</YomuText> : null}
+        <View style={{ flex: 1 }}>
+          <YomuText variant="title" style={{ fontSize: 16 }}>
+            {activeQuery
+              ? `Results for “${activeQuery}”`
+              : filter === 'All'
+                ? 'New arrivals'
+                : filter}
+          </YomuText>
+        </View>
+        {results.length ? (
+          <YomuText variant="caption" muted>
+            {results.length} shown
+          </YomuText>
+        ) : null}
       </View>
     </View>
   );
 
   const searchBar = (
     <View style={[styles.pinnedSearch, { backgroundColor: colors.background }]}>
-      <View style={[styles.search, { backgroundColor: colors.elevated, borderColor: colors.line }]}>
-        <Ionicons name="search-outline" size={19} color={colors.moss} />
-        <TextInput value={query} onChangeText={setQuery} onSubmitEditing={submitSearch} returnKeyType="search" placeholder="Batman, Spider-Man, Saga…" placeholderTextColor={colors.faintInk} style={[styles.input, { color: colors.ink, fontFamily: fonts.regular }]} />
-        {query ? <Pressable accessibilityLabel="Clear search" onPress={clearSearch}><Ionicons name="close-circle" size={19} color={colors.faintInk} /></Pressable> : null}
+      <View
+        style={[
+          styles.search,
+          { backgroundColor: colors.elevated, borderColor: colors.line },
+        ]}
+      >
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={submitSearch}
+          returnKeyType="search"
+          placeholder="Batman, Spider-Man, Saga…"
+          placeholderTextColor={colors.faintInk}
+          style={[
+            styles.input,
+            { color: colors.ink, fontFamily: fonts.regular },
+          ]}
+        />
+        <PressableScale
+          accessibilityLabel="Search GetComics"
+          onPress={submitSearch}
+          style={[styles.searchKey, { backgroundColor: colors.accent }]}
+        >
+          <Ionicons name="search-outline" size={18} color={colors.onAccent} />
+        </PressableScale>
+        {query ? (
+          <Pressable
+            accessibilityLabel="Clear search"
+            onPress={clearSearch}
+            style={{
+              minWidth: 44,
+              minHeight: 44,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="close-circle" size={19} color={colors.faintInk} />
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
 
-  return <View style={[styles.screen, { backgroundColor: colors.background }]}>
-    {searchBar}
-    {loading && !items.length
-      ? <View style={styles.center}><ActivityIndicator color={colors.moss} /><YomuText muted>Opening the catalog…</YomuText></View>
-      : <FlatList
-        key={`${columns}-${mode}-${activeQuery ? 'search' : 'browse'}`}
-        data={results}
-        numColumns={columns}
-        keyExtractor={(item) => item.kind === 'series' ? `series-${item.series.id}` : `issue-${item.comic.id}`}
-        style={styles.results}
-        contentContainerStyle={styles.content}
-        columnWrapperStyle={columns > 1 ? { gap: gutter } : undefined}
-        ItemSeparatorComponent={() => <View style={{ height: 28 }} />}
-        ListHeaderComponent={header}
-        ListEmptyComponent={!grouping ? <EmptyState icon="search-outline" title={error ? 'The shelf is out of reach' : 'Nothing found'} message={error ?? 'Try a broader title or another publisher.'} /> : null}
-        ListFooterComponent={hasNext ? <Pressable onPress={() => void load(page + 1, true)} style={[styles.more, { borderColor: colors.line }]}><YomuText variant="label">Load more</YomuText><Ionicons name="arrow-down" size={17} color={colors.ink} /></Pressable> : <View style={{ height: 24 }} />}
-        renderItem={({ item }) => item.kind === 'series'
-          ? <SourceSeriesCard series={item.series} width={cardWidth} discovering={discoveringSeriesId === item.series.id} onOpen={() => openSeries(item.series)} onBookmark={() => void toggleBookmark(item.series)} />
-          : <ComicCard comic={item.comic} width={cardWidth} onPress={() => openIssue(item.comic)} />}
-        refreshControl={<RefreshControl tintColor={colors.moss} refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(1, false); }} />}
-      />}
-  </View>;
+  return (
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      {searchBar}
+      {loading && !items.length ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={colors.moss} />
+          <YomuText muted>
+            {activeQuery ? 'Searching GetComics…' : 'Opening the catalog…'}
+          </YomuText>
+        </View>
+      ) : (
+        <FlatList
+          key={`${columns}-${activeQuery ? 'search' : 'browse'}`}
+          data={results}
+          numColumns={columns}
+          keyExtractor={(item) => `issue-${item.id}`}
+          style={styles.results}
+          contentContainerStyle={styles.content}
+          columnWrapperStyle={columns > 1 ? { gap: gutter } : undefined}
+          ItemSeparatorComponent={() => <View style={{ height: 18 }} />}
+          ListHeaderComponent={header}
+          ListEmptyComponent={
+            <EmptyState
+              icon="search-outline"
+              title={error ? 'The shelf is out of reach' : 'Nothing found'}
+              message={error ?? 'Try a broader title or another publisher.'}
+            />
+          }
+          ListFooterComponent={
+            hasNext ? (
+              <Pressable
+                onPress={() => void load(page + 1, true)}
+                style={[styles.more, { borderColor: colors.line }]}
+              >
+                <YomuText variant="label">Load more</YomuText>
+                <Ionicons name="arrow-down" size={17} color={colors.ink} />
+              </Pressable>
+            ) : (
+              <View style={{ height: 24 }} />
+            )
+          }
+          renderItem={({ item }) => (
+            <ComicCard
+              comic={item}
+              width={cardWidth}
+              onPress={() => openIssue(item)}
+              onAddToList={() => setListComic(item)}
+            />
+          )}
+          refreshControl={
+            <RefreshControl
+              tintColor={colors.moss}
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                void load(1, false);
+              }}
+            />
+          }
+        />
+      )}
+      {listComic ? (
+        <SearchListPicker
+          comic={listComic}
+          onClose={() => setListComic(undefined)}
+        />
+      ) : null}
+    </View>
+  );
 }
 
-function SourceSeriesCard({ series, width, discovering, onOpen, onBookmark }: { series: SourceSeries; width: number; discovering: boolean; onOpen: () => void; onBookmark: () => void }) {
+function SearchListPicker({
+  comic,
+  onClose,
+}: {
+  comic: ComicSummary;
+  onClose: () => void;
+}) {
   const { colors } = useYomuTheme();
-  return <View style={{ width }}><Pressable disabled={discovering} onPress={onOpen} style={({ pressed }) => [styles.seriesCard, { opacity: pressed ? 0.75 : 1, backgroundColor: colors.elevated, borderColor: colors.line }]}><View style={[styles.coverShadow, { shadowColor: colors.shadow }]}><Cover uri={series.coverUrl} width={width - 16} radius={9} /></View><View style={styles.seriesTitle}><YomuText variant="label" numberOfLines={2} style={{ flex: 1 }}>{series.name}</YomuText><Pressable disabled={discovering} accessibilityLabel={series.bookmarkedAt ? 'Remove series bookmark' : 'Bookmark series'} hitSlop={10} onPress={onBookmark}>{discovering ? <ActivityIndicator size="small" color={colors.moss} /> : <Ionicons name={series.bookmarkedAt ? 'bookmark' : 'bookmark-outline'} size={20} color={series.bookmarkedAt ? colors.persimmon : colors.moss} />}</Pressable></View><YomuText variant="caption" muted>{series.issueCount} {series.issueCount === 1 ? 'issue' : 'issues'}</YomuText></Pressable></View>;
+  const [lists, setLists] = useState<ReadingList[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+
+  useEffect(() => {
+    void libraryRepository.listReadingLists().then(setLists);
+  }, []);
+
+  const addToList = async (list: ReadingList) => {
+    const local = (await libraryRepository.listItems()).find(
+      (item) => item.sourceId === comic.id,
+    );
+    if (local) await libraryRepository.addReadingListItem(list.id, local.id);
+    else await libraryRepository.addReadingListSourceItem(list.id, comic);
+    Alert.alert('Added to list', `${comic.title} is now in ${list.name}.`);
+    onClose();
+  };
+
+  const create = async () => {
+    if (!name.trim()) return;
+    const list = await libraryRepository.createReadingList(
+      name.trim(),
+      description.trim() || undefined,
+    );
+    await libraryRepository.addReadingListSourceItem(list.id, comic);
+    Alert.alert('List created', `${comic.title} is now in ${list.name}.`);
+    onClose();
+  };
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.scrim} onPress={onClose} />
+      <View style={[styles.listSheet, { backgroundColor: colors.elevated }]}>
+        <View style={styles.sheetHeader}>
+          <View style={{ flex: 1 }}>
+            <YomuText variant="title">Add to reading list</YomuText>
+            <YomuText variant="caption" muted numberOfLines={1}>
+              {comic.title}
+            </YomuText>
+          </View>
+          <Pressable onPress={onClose} hitSlop={10}>
+            <Ionicons name="close" size={22} color={colors.ink} />
+          </Pressable>
+        </View>
+        {!creating ? (
+          <>
+            <PressableScale
+              onPress={() => setCreating(true)}
+              style={[styles.createList, { borderColor: colors.moss }]}
+            >
+              <Ionicons name="add" size={19} color={colors.moss} />
+              <YomuText variant="label" style={{ color: colors.moss }}>
+                Create a new list
+              </YomuText>
+            </PressableScale>
+            <FlatList
+              data={lists}
+              keyExtractor={(item) => item.id}
+              style={styles.listChoices}
+              ListEmptyComponent={
+                <YomuText muted>No lists yet. Create one above.</YomuText>
+              }
+              renderItem={({ item }) => (
+                <PressableScale
+                  onPress={() => void addToList(item)}
+                  style={[styles.listChoice, { borderColor: colors.line }]}
+                >
+                  <Ionicons name="list-outline" size={20} color={colors.moss} />
+                  <View style={{ flex: 1 }}>
+                    <YomuText variant="label">{item.name}</YomuText>
+                    {item.description ? (
+                      <YomuText variant="caption" muted numberOfLines={1}>
+                        {item.description}
+                      </YomuText>
+                    ) : null}
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={18}
+                    color={colors.faintInk}
+                  />
+                </PressableScale>
+              )}
+            />
+          </>
+        ) : (
+          <View style={styles.createForm}>
+            <TextInput
+              autoFocus
+              value={name}
+              onChangeText={setName}
+              placeholder="List name"
+              placeholderTextColor={colors.faintInk}
+              style={[
+                styles.modalInput,
+                { color: colors.ink, borderColor: colors.line },
+              ]}
+            />
+            <TextInput
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Description (optional)"
+              placeholderTextColor={colors.faintInk}
+              style={[
+                styles.modalInput,
+                { color: colors.ink, borderColor: colors.line },
+              ]}
+            />
+            <Pressable
+              onPress={() => void create()}
+              disabled={!name.trim()}
+              style={[
+                styles.createButton,
+                { backgroundColor: name.trim() ? colors.ink : colors.surface },
+              ]}
+            >
+              <YomuText
+                variant="label"
+                style={{
+                  color: name.trim() ? colors.background : colors.faintInk,
+                }}
+              >
+                Create and add comic
+              </YomuText>
+            </Pressable>
+          </View>
+        )}
+      </View>
+    </Modal>
+  );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   results: { flex: 1 },
-  pinnedSearch: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8, zIndex: 2 },
-  content: { paddingHorizontal: 20, paddingBottom: 32 },
-  header: { paddingTop: 14, paddingBottom: 24, gap: 16 },
+  pinnedSearch: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 8,
+    zIndex: 2,
+  },
+  content: { paddingHorizontal: 14, paddingBottom: 32 },
+  header: { paddingTop: 14, paddingBottom: 18, gap: 12 },
   intro: { gap: 8, maxWidth: 520 },
-  search: { flexDirection: 'row', alignItems: 'center', height: 52, paddingHorizontal: 16, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, gap: 10 },
-  input: { flex: 1, fontSize: 15, height: 50 },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+  },
+  input: { flex: 1, fontSize: 13, minHeight: 44 },
+  searchKey: {
+    width: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 3,
+  },
   filters: { gap: 9 },
-  filter: { borderWidth: 1, borderRadius: 99, paddingHorizontal: 16, paddingVertical: 9 },
-  segmented: { borderRadius: 15, padding: 4, flexDirection: 'row', maxWidth: 280 },
-  segment: { flex: 1, minHeight: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 6, gap: 12 },
-  identifying: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6 },
+  filter: {
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  sectionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    marginTop: 6,
+    gap: 12,
+  },
+  identifying: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 6,
+  },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  more: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 99, paddingVertical: 12, paddingHorizontal: 18, marginTop: 32 },
-  seriesCard: { gap: 6, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 8 },
-  coverShadow: { shadowOpacity: 0.15, shadowRadius: 12, shadowOffset: { width: 0, height: 7 }, elevation: 4 },
-  seriesTitle: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 3 },
+  more: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    marginTop: 32,
+  },
+  scrim: {
+    flex: 1,
+    backgroundColor: 'rgba(8,10,8,.48)',
+  },
+  listSheet: {
+    maxHeight: '76%',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 22,
+    paddingBottom: 34,
+    gap: 14,
+  },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  createList: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  listChoices: { flexGrow: 0 },
+  listChoice: {
+    minHeight: 58,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+  },
+  createForm: { gap: 12 },
+  modalInput: {
+    minHeight: 49,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    fontSize: 15,
+  },
+  createButton: {
+    minHeight: 50,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

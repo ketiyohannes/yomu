@@ -23,28 +23,71 @@ export function HostChallenge({ hostUrl, onClose, onRetry }: Props) {
   useEffect(() => {
     let active = true;
     const check = () => {
-      void YomuNative?.hasChallengeClearance(hostUrl).then((value) => {
-        if (active) setHasClearance(value);
-      }).catch(() => undefined);
+      void YomuNative?.hasChallengeClearance(hostUrl)
+        .then((value) => {
+          if (active) setHasClearance(value);
+        })
+        .catch(() => undefined);
     };
     check();
     const timer = setInterval(check, 1500);
-    return () => { active = false; clearInterval(timer); };
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [hostUrl]);
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <View
+        style={[
+          styles.container,
+          {
+            backgroundColor: colors.background,
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+          },
+        ]}
+      >
         <View style={styles.header}>
-          <Pressable accessibilityLabel="Close verification" onPress={onClose} style={[styles.close, { backgroundColor: colors.elevated }]}>
+          <Pressable
+            accessibilityLabel="Close verification"
+            onPress={onClose}
+            style={[styles.close, { backgroundColor: colors.elevated }]}
+          >
             <Ionicons name="close" size={22} color={colors.ink} />
           </Pressable>
           <View style={styles.heading}>
             <YomuText variant="label">Verify file host</YomuText>
-            <YomuText variant="caption" muted numberOfLines={1}>{host}</YomuText>
+            <YomuText variant="caption" muted numberOfLines={1}>
+              {host}
+            </YomuText>
           </View>
         </View>
-        <YomuText muted style={styles.instructions}>{hasClearance ? 'Browser clearance found. When the check finishes, try this copy again in Yomu.' : 'Complete the host’s browser check below. Then tap Try again to open this copy in Yomu.'}</YomuText>
+        <View
+          style={[
+            styles.explainer,
+            { backgroundColor: colors.mossSoft, borderColor: colors.line },
+          ]}
+        >
+          <Ionicons
+            name="information-circle-outline"
+            size={22}
+            color={colors.moss}
+          />
+          <View style={styles.explainerCopy}>
+            <YomuText variant="label">Why am I seeing this?</YomuText>
+            <YomuText variant="caption" muted>
+              This file host uses a browser security check. Yomu cannot start
+              the download until the host trusts this browser session.
+            </YomuText>
+          </View>
+        </View>
+        <YomuText muted style={styles.instructions}>
+          {hasClearance
+            ? 'The browser check is complete. Tap Try this copy again to continue in Yomu.'
+            : 'Complete the check in the page below. When it finishes, return here and tap Try this copy again.'}
+        </YomuText>
         <WebView
           source={{ uri: hostUrl }}
           originWhitelist={['https://*', 'http://*']}
@@ -53,13 +96,22 @@ export function HostChallenge({ hostUrl, onClose, onRetry }: Props) {
           thirdPartyCookiesEnabled
           sharedCookiesEnabled
           incognito={false}
-          onShouldStartLoadWithRequest={({ url }) => !/\.(?:cbz|cbr|zip|rar)(?:[?#]|$)/i.test(url)}
+          onShouldStartLoadWithRequest={({ url }) =>
+            !/\.(?:cbz|cbr|zip|rar)(?:[?#]|$)/i.test(url)
+          }
           style={[styles.webView, { backgroundColor: colors.elevated }]}
           startInLoadingState
         />
         <View style={styles.footer}>
-          <YomuText variant="caption" muted>If verification does not work here, use another copy or download in your browser and import it.</YomuText>
-          <InkButton label="Try again" icon="refresh-outline" onPress={onRetry} />
+          <YomuText variant="caption" muted>
+            If the check keeps looping, choose another copy or download the file
+            in your browser and import it into Yomu.
+          </YomuText>
+          <InkButton
+            label="Try this copy again"
+            icon="refresh-outline"
+            onPress={onRetry}
+          />
         </View>
       </View>
     </Modal>
@@ -68,10 +120,32 @@ export function HostChallenge({ hostUrl, onClose, onRetry }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 12 },
-  close: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+  },
+  close: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   heading: { flex: 1, gap: 2 },
   instructions: { paddingHorizontal: 20, paddingBottom: 12 },
+  explainer: {
+    flexDirection: 'row',
+    gap: 10,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    padding: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+  },
+  explainerCopy: { flex: 1, gap: 4 },
   webView: { flex: 1 },
   footer: { padding: 20, gap: 12 },
 });

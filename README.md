@@ -10,13 +10,14 @@ Yomu is a private, Android-first comic library for browsing GetComics, downloadi
 - Android DownloadManager integration for background transfers, notifications, cancellation, retry, and launch-time reconciliation.
 - Read-while-downloading for direct CBZ links: Yomu fetches the ZIP directory and requested image pages with HTTP byte ranges while the complete archive downloads in the background.
 - A shared download record for Read now and offline downloads; the reader moves to the saved archive at the same page when the background transfer finishes.
-- CBZ/ZIP and CBR/RAR inspection and extraction in a local Android module, with path traversal, page-count, and extraction-size guards.
+- CBZ/ZIP, CBR/RAR4/RAR5, 7z, EPUB, PDF, image-file, and image-folder inspection and extraction in a local Android module, with password-aware RAR handling plus path traversal, page-count, and extraction-size guards.
 - Device-only SQLite library with versioned migration, reading progress, download jobs, series, grouping suggestions, and ordered reading lists.
 - Confirmation-based series grouping, batch assignment, persistent corrections, editable series covers, and safe ungrouping/deletion.
 - Custom reading lists with shared comic files/progress and drag-to-reorder reading order.
 - Full-screen paged reader with pinch/double-tap zoom, page jump, hidden controls, and automatic progress.
 - Cover-led issue cards in Discover and Library, saved local library thumbnails, a Continue reading shelf, and reusable extracted-page caches.
-- Off-white and muted charcoal themes with system/light/dark selection, stronger Noto Serif typography, and a restrained Japanese reading-room design.
+- Instrument × Archive mobile design: pale paper/olive light mode, deep olive dark mode, orange actions, compact DM Sans typography, circular header tools, and outline tab navigation. System/light/dark selection is preserved.
+- Adaptive three-column phone cover grids (fewer columns with larger text), pinned search, and segmented download/reading progress. Drag the reader progress bar or use its accessibility actions to jump pages.
 
 ## Run locally
 
@@ -51,7 +52,7 @@ Run the checks:
 
 ```sh
 npm run typecheck
-npm test
+npm test # Node 22.13+ (SQLite regression tests)
 ```
 
 ## Install a local build
@@ -66,8 +67,23 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 
 The app routes live in `app/`. Typed source, download, archive, and library contracts live in `src/services/contracts.ts`. GetComics parsing is isolated in `src/services/getComics`, SQLite persistence in `src/data`, and the Android bridge in `modules/yomu-native`.
 
+Downloads accept any file format over HTTP(S). Host attachments go through Yomu’s DownloadManager queue without an extension whitelist. Unsupported or protected files remain saved and show “Downloaded” with reader availability separately; “Try opening saved file” retries preparation without transferring the file again. Ordinary HTML landing/verification pages still open in the host browser. Browser-only blob URLs require browser download and import.
+
 GetComics is an HTML source rather than a stable API. Parser fixtures protect the known markup, and the app reports source failures separately from empty searches. Yomu checks direct links before sending them to Android DownloadManager. If Cloudflare marks a 403 as a browser challenge, Yomu offers an in-app host-verification page. After the user completes it, Yomu retries with the WebView's host cookies and user agent for the probe, background transfer, and page requests. This is experimental until verified on a phone; embedded browser challenges and clearance may still fail. The alternative is another copy, or a browser download followed by import. Other server-side 403 responses remain errors.
 
-Read now works for standard CBZ/ZIP files on direct hosts that support HTTP byte ranges. It fetches the current page and a small look-ahead cache, verifies each page against the archive CRC, and saves the full archive through the same download job shown in Downloads. When that job finishes, the reader switches to local pages at the current page. Reopening the issue uses its saved archive and extracted-page cache. CBR/RAR, ZIP64, encrypted, multipart, or non-range downloads continue through the normal full-download path. The Wi-Fi-only preference applies to both page fetching and the background archive download.
+Read now works for standard CBZ/ZIP files on direct hosts that support HTTP byte ranges. It fetches the current page and a small look-ahead cache, verifies each page against the archive CRC, and saves the full archive through the same download job shown in Downloads. When that job finishes, the reader switches to local pages at the current page. Reopening the issue uses its saved archive and extracted-page cache. CBR/RAR, ZIP64, encrypted, multipart, or non-range downloads continue through the normal full-download path. Password-protected RAR files prompt for their password, and multipart RAR volumes can be imported together from the Android document picker. The Wi-Fi-only preference applies to both page fetching and the background archive download.
 
 Yomu does not infer that a run is complete. Publication year can inform a suggestion but never assigns a comic without confirmation. User-confirmed grouping remains authoritative.
+
+## Mobile design release · 0.1.1
+
+The orange mobile concept is implemented in the Android app. Import files or image folders with the header plus key; settings uses the adjacent circular key. The reader starts with controls hidden; tap once to reveal page controls and the segmented scrubber. Search GetComics still submits explicitly, while library search filters as you type. Download, grouping, sharing, and archive behavior are retained.
+
+Build the same ARM64 release used for personal phone testing (with Android SDK and JDK 17 configured):
+
+```sh
+cd android
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true
+```
+
+The release APK includes its JavaScript bundle and runs without Metro. It retains the existing personal signing key for installation over the previous release. UI changes were typechecked and the regression suite passed; physical-device visual and gesture testing still needs a connected phone.

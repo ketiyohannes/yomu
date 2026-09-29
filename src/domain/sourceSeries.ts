@@ -1,5 +1,10 @@
 import { parseComicIdentity } from './grouping';
-import type { ComicDetails, ComicSummary, SourceSeriesCandidate, SourceSeriesIssue } from './models';
+import type {
+  ComicDetails,
+  ComicSummary,
+  SourceSeriesCandidate,
+  SourceSeriesIssue,
+} from './models';
 
 const SOURCE_PREFIX = 'readcomicsonline:';
 
@@ -7,14 +12,18 @@ export function sourceSeriesKeyFromUrl(url?: string) {
   if (!url) return undefined;
   try {
     const match = new URL(url).pathname.match(/\/comic\/([^/?#]+)(?:\/|$)/i);
-    return match?.[1] ? `${SOURCE_PREFIX}${decodeURIComponent(match[1]).toLowerCase()}` : undefined;
+    return match?.[1]
+      ? `${SOURCE_PREFIX}${decodeURIComponent(match[1]).toLowerCase()}`
+      : undefined;
   } catch {
     return undefined;
   }
 }
 
 export function sourceSeriesSlug(sourceKey: string) {
-  return sourceKey.startsWith(SOURCE_PREFIX) ? sourceKey.slice(SOURCE_PREFIX.length) : sourceKey;
+  return sourceKey.startsWith(SOURCE_PREFIX)
+    ? sourceKey.slice(SOURCE_PREFIX.length)
+    : sourceKey;
 }
 
 export function sourceSeriesStartYear(sourceKey: string) {
@@ -24,8 +33,11 @@ export function sourceSeriesStartYear(sourceKey: string) {
 
 type SourceIdentifiedComic = ComicSummary & { readOnlineUrl?: string };
 
-export function sourceSeriesCandidateFromSummary(details: SourceIdentifiedComic): SourceSeriesCandidate | null {
-  const sourceKey = details.sourceSeriesKey ?? sourceSeriesKeyFromUrl(details.readOnlineUrl);
+export function sourceSeriesCandidateFromSummary(
+  details: SourceIdentifiedComic,
+): SourceSeriesCandidate | null {
+  const sourceKey =
+    details.sourceSeriesKey ?? sourceSeriesKeyFromUrl(details.readOnlineUrl);
   if (!sourceKey) return null;
   const identity = parseComicIdentity(details.title);
   const discoveredAt = new Date().toISOString();
@@ -72,7 +84,8 @@ export function groupSourceSeries(details: SourceIdentifiedComic[]) {
       groups.set(candidate.sourceKey, candidate);
       continue;
     }
-    if (!existing.issues.some((issue) => issue.id === candidate.issues[0].id)) existing.issues.push(candidate.issues[0]);
+    if (!existing.issues.some((issue) => issue.id === candidate.issues[0].id))
+      existing.issues.push(candidate.issues[0]);
     existing.coverUrl ??= candidate.coverUrl;
   }
   return { groups: [...groups.values()], ungrouped };

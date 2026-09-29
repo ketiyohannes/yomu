@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { hasNextPage, parseDetails, parseListing, parsePostIndex } from '../src/services/getComics/parser';
+import {
+  hasNextPage,
+  parseDetails,
+  parseListing,
+  parsePostIndex,
+} from '../src/services/getComics/parser';
 
 describe('GetComics parsing', () => {
   it('parses the structured post index and decodes title entities', () => {
-    expect(parsePostIndex([{ link: 'https://getcomics.org/dc/batman-13-2026/', title: { rendered: 'Batman &#35;13 (2026)' }, date: '2026-09-02T00:00:00' }])[0]).toMatchObject({
+    expect(
+      parsePostIndex([
+        {
+          link: 'https://getcomics.org/dc/batman-13-2026/',
+          title: { rendered: 'Batman &#35;13 (2026)' },
+          date: '2026-09-02T00:00:00',
+        },
+      ])[0],
+    ).toMatchObject({
       title: 'Batman #13 (2026)',
       year: 2026,
       publisher: 'DC',
@@ -22,7 +35,11 @@ describe('GetComics parsing', () => {
       <a class="pagination-button pagination-older" href="/page/2/">Older Posts</a>`;
     const result = parseListing(html);
     expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ title: 'Batman #4 (2026)', publisher: 'DC', year: 2026 });
+    expect(result[0]).toMatchObject({
+      title: 'Batman #4 (2026)',
+      publisher: 'DC',
+      year: 2026,
+    });
     expect(result[0].coverUrl).toBe('https://img.test/batman.jpg');
     expect(hasNextPage(html)).toBe(true);
   });
@@ -38,11 +55,25 @@ describe('GetComics parsing', () => {
         <a class="aio-blue" href="https://1024terabox.com/s/file">TERABOX</a>
         <a href="https://readcomicsonline.ru/comic/amazing-spider-man-2025/1">READ ONLINE</a>
       </div></article></body></html>`;
-    const result = parseDetails(html, 'https://getcomics.org/marvel/spider-man/');
+    const result = parseDetails(
+      html,
+      'https://getcomics.org/marvel/spider-man/',
+    );
     expect(result.coverUrl).toBe('https://img.test/spidey.jpg');
-    expect(result.downloadOptions.map((option) => option.kind)).toEqual(['direct', 'external']);
-    expect(result.downloadOptions.some((option) => /read online/i.test(option.label))).toBe(false);
-    expect(result.readOnlineUrl).toBe('https://readcomicsonline.ru/comic/amazing-spider-man-2025/1');
-    expect(result.sourceSeriesKey).toBe('readcomicsonline:amazing-spider-man-2025');
+    expect(result.downloadOptions.map((option) => option.kind)).toEqual([
+      'direct',
+      'external',
+    ]);
+    expect(
+      result.downloadOptions.some((option) =>
+        /read online/i.test(option.label),
+      ),
+    ).toBe(false);
+    expect(result.readOnlineUrl).toBe(
+      'https://readcomicsonline.ru/comic/amazing-spider-man-2025/1',
+    );
+    expect(result.sourceSeriesKey).toBe(
+      'readcomicsonline:amazing-spider-man-2025',
+    );
   });
 });

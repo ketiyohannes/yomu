@@ -41,19 +41,27 @@ export default function RootLayout() {
 
   if (!loaded || !hydrated) return null;
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>
+    <GestureHandlerRootView
+      style={{ flex: 1, backgroundColor: colors.background }}
+    >
       <StatusBar style={dark ? 'light' : 'dark'} />
-      <Stack screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: colors.background },
-        animation: 'fade_from_bottom',
-      }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.background },
+          animation: 'fade_from_bottom',
+        }}
+      >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="comic/[id]" />
         <Stack.Screen name="source-series/[id]" />
         <Stack.Screen name="series/[id]" />
         <Stack.Screen name="list/[id]" />
-        <Stack.Screen name="reader/[id]" options={{ animation: 'fade', gestureEnabled: false }} />
+        <Stack.Screen name="list/import" />
+        <Stack.Screen
+          name="reader/[id]"
+          options={{ animation: 'fade', gestureEnabled: false }}
+        />
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
       </Stack>
     </GestureHandlerRootView>
