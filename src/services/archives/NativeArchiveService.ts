@@ -44,6 +44,11 @@ export class NativeArchiveService implements ArchiveService {
     if (info.exists)
       await FileSystem.deleteAsync(directory, { idempotent: true });
   }
+
+  async preparePanels(pageUri: string, cacheKey: string) {
+    if (!YomuNative) return [pageUri];
+    return YomuNative.preparePanels(pageUri, cacheKey);
+  }
 }
 
 export const archiveService = new NativeArchiveService();

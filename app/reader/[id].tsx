@@ -37,6 +37,7 @@ import { PasswordPrompt } from '@/components/PasswordPrompt';
 import { useAppStore, type ReaderMode } from '@/state/appStore';
 
 type PageValue = string | null;
+type PanelValue = { uri: string; sourcePage: number };
 
 export default function ReaderScreen() {
   const { colors } = useYomuTheme();
@@ -50,7 +51,7 @@ export default function ReaderScreen() {
   const streaming = stream === '1';
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const listRef = useRef<FlatList<PageValue>>(null);
+  const listRef = useRef<FlatList<any>>(null);
   const requestedPages = useRef(new Set<number>());
   const currentPageRef = useRef(0);
   const handingOff = useRef(false);
@@ -68,12 +69,76 @@ export default function ReaderScreen() {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [jumpValue, setJumpValue] = useState('');
   const vertical = readerMode === 'vertical';
-  const savePageRef = useRef<(page: number) => void>(() => undefined);
+  const panelMode = readerMode === 'panels';
+  const [panelPages, setPanelPages] = useState<PanelValue[]>([]);
+  const panelRequests = useRef(new Set<string>());
+  const savePageRef = useRef<(page: number, sourcePage?: number) => void>(
+    () => undefined,
+  );
+  const panelSourcePagesRef = useRef<number[]>([]);
   const initialVerticalScroll = useRef(false);
+  const panelPositionInitialized = useRef(false);
+  const initialPanelScroll = useRef(false);
 
   useEffect(() => {
     initialVerticalScroll.current = false;
-  }, [id, readerMode]);
+    panelRequests.current.clear();
+    panelPositionInitialized.current = false;
+    initialPanelScroll.current = false;
+    if (!panelMode) setPanelPages([]);
+  }, [id, panelMode, readerMode]);
+
+  useEffect(() => {
+    if (!panelMode || panelPositionInitialized.current) return;
+    const position = panelPages.findIndex(
+      (panel) => panel.sourcePage >= currentPageRef.current,
+    );
+    if (position < 0) return;
+    panelPositionInitialized.current = true;
+    setCurrent(position);
+    if (!initialPanelScroll.current) {
+      initialPanelScroll.current = true;
+      requestAnimationFrame(() => {
+        listRef.current?.scrollToIndex({ index: position, animated: false });
+      });
+    }
+  }, [panelMode, panelPages]);
+
+  useEffect(() => {
+    if (!panelMode) return;
+    let active = true;
+    pages.forEach((uri, pageIndex) => {
+      if (!uri || panelRequests.current.has(uri)) return;
+      panelRequests.current.add(uri);
+      void archiveService
+        .preparePanels(uri, `${id}-page-${pageIndex}`)
+        .then((panelUris) => {
+          if (!active) return;
+          setPanelPages((currentPanels) => {
+            const remaining = currentPanels.filter(
+              (panel) => panel.sourcePage !== pageIndex,
+            );
+            return [
+              ...remaining,
+              ...panelUris.map((panelUri) => ({
+                uri: panelUri,
+                sourcePage: pageIndex,
+              })),
+            ].sort((a, b) => a.sourcePage - b.sourcePage);
+          });
+        })
+        .catch(() => {
+          if (active)
+            setPanelPages((currentPanels) => [
+              ...currentPanels,
+              { uri, sourcePage: pageIndex },
+            ]);
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [id, pages, panelMode]);
 
   const ensureRemotePage = useCallback(
     async (remote: StreamingSession, pageIndex: number) => {
@@ -295,44 +360,57 @@ export default function ReaderScreen() {
   }, [session, streaming]);
 
   const savePage = useCallback(
-    (page: number) => {
-      setCurrent(page);
-      currentPageRef.current = page;
+    (position: number, sourcePage = position) => {
+      setCurrent(position);
+      currentPageRef.current = sourcePage;
       if (session) {
-        void libraryRepository.updateStreamingProgress(session.id, page);
-        prefetch(session, page);
+        void libraryRepository.updateStreamingProgress(session.id, sourcePage);
+        prefetch(session, sourcePage);
       } else if (item && pages.length) {
-        void libraryRepository.updateProgress(item.id, page, pages.length);
+        void libraryRepository.updateProgress(
+          item.id,
+          sourcePage,
+          pages.length,
+        );
       }
     },
     [item, pages.length, prefetch, session],
   );
   savePageRef.current = savePage;
 
-  const onScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) =>
-    savePage(
-      vertical
-        ? Math.max(0, currentPageRef.current)
-        : Math.round(event.nativeEvent.contentOffset.x / width),
-    );
+  const readerCount = panelMode ? panelPages.length : pages.length;
+  panelSourcePagesRef.current = panelPages.map((panel) => panel.sourcePage);
+  const sourcePageAt = (position: number) =>
+    panelMode
+      ? (panelPages[position]?.sourcePage ?? currentPageRef.current)
+      : position;
+  const onScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const position = Math.round(event.nativeEvent.contentOffset.x / width);
+    savePage(position, sourcePageAt(position));
+  };
   const onViewableItemsChanged = useRef(
     ({ viewableItems }: { viewableItems: Array<ViewToken<PageValue>> }) => {
       const first = viewableItems
         .filter((entry) => entry.isViewable && entry.index !== null)
         .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))[0];
-      if (first?.index !== null && first?.index !== undefined)
-        savePageRef.current(first.index);
+      if (first?.index !== null && first?.index !== undefined) {
+        const position = first.index;
+        savePageRef.current(
+          position,
+          panelSourcePagesRef.current[position] ?? position,
+        );
+      }
     },
   ).current;
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 55 }).current;
   const jump = () => {
     const target = Math.max(
       0,
-      Math.min(pages.length - 1, Number(jumpValue) - 1),
+      Math.min(readerCount - 1, Number(jumpValue) - 1),
     );
     if (Number.isFinite(target)) {
       listRef.current?.scrollToIndex({ index: target, animated: false });
-      savePage(target);
+      savePage(target, sourcePageAt(target));
     }
     setJumping(false);
   };
@@ -376,10 +454,15 @@ export default function ReaderScreen() {
   const title = item?.displayTitle ?? session?.title ?? 'Comic';
   const subtitle = session
     ? 'Downloading for offline reading'
-    : (item?.issueLabel ?? 'Comic archive');
+    : panelMode
+      ? 'Panel-by-panel reading'
+      : (item?.issueLabel ?? 'Comic archive');
   const initialPage = Math.max(
     0,
-    Math.min(current, Math.max(0, pages.length - 1)),
+    Math.min(
+      panelMode ? current : currentPageRef.current,
+      Math.max(0, readerCount - 1),
+    ),
   );
 
   return (
@@ -388,7 +471,7 @@ export default function ReaderScreen() {
       <FlatList
         ref={listRef}
         key={readerMode}
-        data={pages}
+        data={(panelMode ? panelPages : pages) as any[]}
         horizontal={!vertical}
         pagingEnabled={!vertical}
         showsHorizontalScrollIndicator={!vertical}
@@ -433,10 +516,26 @@ export default function ReaderScreen() {
           }, 80);
         }}
         contentContainerStyle={vertical ? { padding: 0 } : undefined}
+        ListEmptyComponent={
+          panelMode && pages.length > 0 ? (
+            <View style={[styles.loading, { width, height }]}>
+              <ActivityIndicator color={colors.progress} />
+              <YomuText style={{ color: colors.ink }}>Finding panels…</YomuText>
+              <YomuText variant="caption" muted>
+                The page will fall back to a single step if its panels cannot be
+                separated.
+              </YomuText>
+            </View>
+          ) : null
+        }
         renderItem={({ item: uri, index }) => (
           <ComicPage
-            uri={uri ?? undefined}
-            error={pageErrors[index]}
+            uri={
+              panelMode
+                ? (uri as unknown as PanelValue).uri
+                : ((uri as PageValue) ?? undefined)
+            }
+            error={panelMode ? undefined : pageErrors[index]}
             width={width}
             height={height}
             vertical={vertical}
@@ -504,31 +603,31 @@ export default function ReaderScreen() {
                 style={{ color: colors.secondaryInk }}
               >
                 {' '}
-                / {pages.length}
+                / {readerCount}
               </YomuText>
             </View>
             <View style={{ flex: 1 }}>
               <SegmentedProgress
-                progress={pages.length > 1 ? current / (pages.length - 1) : 1}
+                progress={readerCount > 1 ? current / (readerCount - 1) : 1}
                 label="Reading position"
-                valueText={`Page ${current + 1} of ${pages.length}`}
-                step={1 / Math.max(1, pages.length - 1)}
+                valueText={`${panelMode ? 'Panel' : 'Page'} ${current + 1} of ${readerCount}`}
+                step={1 / Math.max(1, readerCount - 1)}
                 onSeek={
-                  pages.length
+                  readerCount
                     ? (value) => {
-                        const target = pageAtProgress(value, pages.length);
+                        const target = pageAtProgress(value, readerCount);
                         listRef.current?.scrollToIndex({
                           index: target,
                           animated: false,
                         });
-                        savePage(target);
+                        savePage(target, sourcePageAt(target));
                       }
                     : undefined
                 }
               />
             </View>
             <Pressable
-              accessibilityLabel="Jump to page"
+              accessibilityLabel={panelMode ? 'Jump to panel' : 'Jump to page'}
               style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
               onPress={() => {
                 setJumpValue(String(current + 1));
@@ -569,42 +668,50 @@ export default function ReaderScreen() {
             </Pressable>
           </View>
           <YomuText variant="caption" muted>
-            Choose how pages are arranged for every comic.
+            Choose between full pages and one panel at a time.
           </YomuText>
           <View style={styles.optionModes}>
-            {(['horizontal', 'vertical'] as ReaderMode[]).map((mode) => {
-              const active = mode === readerMode;
-              return (
-                <Pressable
-                  key={mode}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => void setReaderMode(mode)}
-                  style={[
-                    styles.optionMode,
-                    {
-                      backgroundColor: active
-                        ? colors.mossSoft
-                        : colors.elevated,
-                      borderColor: active ? colors.moss : colors.line,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={
-                      mode === 'vertical'
-                        ? 'swap-vertical-outline'
-                        : 'swap-horizontal-outline'
-                    }
-                    size={20}
-                    color={active ? colors.moss : colors.secondaryInk}
-                  />
-                  <YomuText variant="label">
-                    {mode === 'vertical' ? 'Vertical' : 'Page by page'}
-                  </YomuText>
-                </Pressable>
-              );
-            })}
+            {(['horizontal', 'vertical', 'panels'] as ReaderMode[]).map(
+              (mode) => {
+                const active = mode === readerMode;
+                return (
+                  <Pressable
+                    key={mode}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => void setReaderMode(mode)}
+                    style={[
+                      styles.optionMode,
+                      {
+                        backgroundColor: active
+                          ? colors.mossSoft
+                          : colors.elevated,
+                        borderColor: active ? colors.moss : colors.line,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={
+                        mode === 'vertical'
+                          ? 'swap-vertical-outline'
+                          : mode === 'panels'
+                            ? 'scan-outline'
+                            : 'swap-horizontal-outline'
+                      }
+                      size={20}
+                      color={active ? colors.moss : colors.secondaryInk}
+                    />
+                    <YomuText variant="label">
+                      {mode === 'vertical'
+                        ? 'Vertical'
+                        : mode === 'panels'
+                          ? 'Panels'
+                          : 'Pages'}
+                    </YomuText>
+                  </Pressable>
+                );
+              },
+            )}
           </View>
           <Pressable
             onPress={() => {
@@ -615,7 +722,7 @@ export default function ReaderScreen() {
             style={styles.readerButton}
           >
             <YomuText variant="label" style={{ color: colors.onAccent }}>
-              Jump to page
+              {panelMode ? 'Jump to panel' : 'Jump to page'}
             </YomuText>
           </Pressable>
         </View>
@@ -632,7 +739,7 @@ export default function ReaderScreen() {
         />
         <View style={[styles.jumpCard, { marginTop: height * 0.34 }]}>
           <YomuText variant="title" style={{ color: colors.ink, fontSize: 20 }}>
-            Jump to page
+            {panelMode ? 'Jump to panel' : 'Jump to page'}
           </YomuText>
           <View style={styles.jumpRow}>
             <TextInput
@@ -641,17 +748,17 @@ export default function ReaderScreen() {
               onChangeText={setJumpValue}
               onSubmitEditing={jump}
               keyboardType="number-pad"
-              placeholder="Page"
+              placeholder={panelMode ? 'Panel' : 'Page'}
               placeholderTextColor={colors.faintInk}
               style={styles.jumpInput}
             />
             <YomuText muted style={{ color: colors.secondaryInk }}>
-              of {pages.length}
+              of {readerCount}
             </YomuText>
           </View>
           <Pressable onPress={jump} style={styles.readerButton}>
             <YomuText variant="label" style={{ color: colors.onAccent }}>
-              Go to page
+              {panelMode ? 'Go to panel' : 'Go to page'}
             </YomuText>
           </Pressable>
         </View>

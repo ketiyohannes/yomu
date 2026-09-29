@@ -47,6 +47,12 @@ const READER_MODES: {
     description: 'Pages touch edge to edge',
     icon: 'swap-vertical-outline',
   },
+  {
+    id: 'panels',
+    label: 'Panel by panel',
+    description: 'Focus on one box at a time',
+    icon: 'scan-outline',
+  },
 ];
 
 export default function SettingsScreen() {

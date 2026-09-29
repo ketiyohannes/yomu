@@ -2,7 +2,9 @@ package expo.modules.yomunative
 
 import android.app.DownloadManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.content.Context
 import android.net.ConnectivityManager
@@ -232,6 +234,11 @@ class YomuNativeModule : Module() {
 
     AsyncFunction("clearArchiveCache") { itemId: String ->
       File(requireContext().cacheDir, "yomu-pages/${safeFileName(itemId)}").deleteRecursively()
+      clearPanelCache(itemId)
+    }
+
+    AsyncFunction("preparePanels") { pageUri: String, cacheKey: String ->
+      preparePanels(pageUri, cacheKey)
     }
 
     AsyncFunction("inspectRemoteCbz") { sourceUrl: String, sessionId: String, wifiOnly: Boolean ->
@@ -252,6 +259,7 @@ class YomuNativeModule : Module() {
     AsyncFunction("clearRemoteCache") { sessionId: String ->
       remoteIndexes.remove(sessionId)
       File(requireContext().cacheDir, "yomu-streams/${safeFileName(sessionId)}").deleteRecursively()
+      clearPanelCache(sessionId)
     }
   }
 
@@ -414,7 +422,7 @@ class YomuNativeModule : Module() {
     val temporary = File.createTempFile("yomu-rar-inspect-", "", requireContext().cacheDir)
     temporary.delete()
     temporary.mkdirs()
-    try {
+    return try {
       return extractRar(file, temporary, password).size
     } finally {
       temporary.deleteRecursively()
@@ -497,6 +505,99 @@ class YomuNativeModule : Module() {
     val output = File(destination, "00000-${safeFileName(image.name)}")
     FileInputStream(image).use { input -> FileOutputStream(output).use { input.copyTo(it) } }
     return listOf(output)
+  }
+
+  private fun clearPanelCache(prefix: String) {
+    val root = File(requireContext().cacheDir, "yomu-panels")
+    root.listFiles()?.filter { it.name.startsWith(safeFileName(prefix)) }?.forEach { it.deleteRecursively() }
+  }
+
+  private fun preparePanels(pageUri: String, cacheKey: String): List<String> {
+    val source = localFileFor(Uri.parse(pageUri))
+    val root = File(requireContext().cacheDir, "yomu-panels/${safeFileName(cacheKey)}")
+    val marker = File(root, ".complete")
+    if (marker.exists()) return root.listFiles()?.filter { it.isFile && it.name.endsWith(".jpg") }?.sortedBy { it.name }?.map { Uri.fromFile(it).toString() } ?: emptyList()
+    root.deleteRecursively()
+    root.mkdirs()
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(source.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return listOf(pageUri)
+    val options = BitmapFactory.Options()
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+    options.inSampleSize = sample
+    options.inPreferredConfig = Bitmap.Config.RGB_565
+    val bitmap = BitmapFactory.decodeFile(source.absolutePath, options) ?: return listOf(pageUri)
+    return try {
+      val rects = detectPanelRects(bitmap)
+      if (rects.size <= 1 || rects.size > 40) return listOf(pageUri)
+      val outputs = rects.mapIndexed { index, rect ->
+        val crop = Bitmap.createBitmap(bitmap, rect.left, rect.top, rect.width(), rect.height())
+        val output = File(root, "%04d.jpg".format(Locale.US, index))
+        FileOutputStream(output).use { crop.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        crop.recycle()
+        Uri.fromFile(output).toString()
+      }
+      marker.writeText("${source.length()}:${source.lastModified()}")
+      outputs
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  private fun detectPanelRects(bitmap: Bitmap): List<Rect> {
+    val width = bitmap.width
+    val height = bitmap.height
+    val darkPage = listOf(bitmap.getPixel(0, 0), bitmap.getPixel(width - 1, 0), bitmap.getPixel(0, height - 1), bitmap.getPixel(width - 1, height - 1))
+      .map { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
+      .average() < 45
+    fun background(pixel: Int): Boolean {
+      val value = (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)) / 3
+      return value > 244 || (darkPage && value < 18)
+    }
+    fun runs(blank: BooleanArray): List<IntRange> {
+      val result = mutableListOf<IntRange>()
+      var start = -1
+      val minimum = maxOf(3, blank.size / 300)
+      blank.forEachIndexed { index, empty ->
+        if (empty && start < 0) start = index
+        if ((!empty || index == blank.lastIndex) && start >= 0) {
+          val end = if (empty && index == blank.lastIndex) index else index - 1
+          if (end - start + 1 >= minimum) result.add(start..end)
+          start = -1
+        }
+      }
+      return result
+    }
+    val horizontal = BooleanArray(height) { y ->
+      var empty = 0
+      for (x in 0 until width) if (background(bitmap.getPixel(x, y))) empty++
+      empty >= width * 0.985
+    }
+    val rowGutters = runs(horizontal)
+    val rowRanges = mutableListOf<IntRange>()
+    var top = 0
+    rowGutters.forEach { gutter ->
+      if (gutter.first > top) rowRanges.add(top until gutter.first)
+      top = gutter.last + 1
+    }
+    if (top < height) rowRanges.add(top until height)
+    val rects = mutableListOf<Rect>()
+    rowRanges.filter { it.last - it.first > 8 }.forEach { row ->
+      val vertical = BooleanArray(width) { x ->
+        var empty = 0
+        for (y in row) if (background(bitmap.getPixel(x, y))) empty++
+        empty >= (row.last - row.first + 1) * 0.94
+      }
+      val gutters = runs(vertical)
+      var left = 0
+      gutters.forEach { gutter ->
+        if (gutter.first > left) rects.add(Rect(left, row.first, gutter.first, row.last + 1))
+        left = gutter.last + 1
+      }
+      if (left < width) rects.add(Rect(left, row.first, width, row.last + 1))
+    }
+    return rects.filter { it.width() > width / 30 && it.height() > height / 30 }
   }
 
   private fun extractSevenZip(file: File, destination: File, password: String? = null): List<File> {

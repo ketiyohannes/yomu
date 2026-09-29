@@ -42,6 +42,7 @@ export type YomuNativeModule = {
     password?: string,
   ): Promise<string[]>;
   clearArchiveCache(itemId: string): Promise<void>;
+  preparePanels(pageUri: string, cacheKey: string): Promise<string[]>;
   inspectRemoteCbz(
     sourceUrl: string,
     sessionId: string,

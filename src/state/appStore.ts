@@ -2,7 +2,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type ReaderMode = 'horizontal' | 'vertical';
+export type ReaderMode = 'horizontal' | 'vertical' | 'panels';
 
 type AppState = {
   hydrated: boolean;
@@ -34,7 +34,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       hydrated: true,
       themeMode:
         themeMode === 'light' || themeMode === 'dark' ? themeMode : 'system',
-      readerMode: readerMode === 'vertical' ? 'vertical' : 'horizontal',
+      readerMode:
+        readerMode === 'vertical' || readerMode === 'panels'
+          ? readerMode
+          : 'horizontal',
       wifiOnly: wifiOnly === 'true',
     });
   },
