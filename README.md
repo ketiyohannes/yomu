@@ -75,7 +75,7 @@ Read now works for standard CBZ/ZIP files on direct hosts that support HTTP byte
 
 Yomu does not infer that a run is complete. Publication year can inform a suggestion but never assigns a comic without confirmation. User-confirmed grouping remains authoritative.
 
-## Mobile design release · 0.1.1
+## Mobile design release · 0.1.2
 
 The orange mobile concept is implemented in the Android app. Import files or image folders with the header plus key; settings uses the adjacent circular key. The reader starts with controls hidden; tap once to reveal page controls and the segmented scrubber. Reader options and Settings can switch between page-by-page, vertical scrolling, and panel-by-panel reading; vertical pages preserve their image ratio and touch with no gutters. Panel mode detects separated comic boxes on-device, advances one crop at a time, and falls back to the full page when boundaries are ambiguous. Search GetComics still submits explicitly, while library search filters as you type. Download, grouping, sharing, and archive behavior are retained.
 
