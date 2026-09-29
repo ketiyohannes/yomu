@@ -8,6 +8,7 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  type ViewToken,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
@@ -33,11 +34,14 @@ import { SegmentedProgress } from '@/components/SegmentedProgress';
 import { pageAtProgress } from '@/theme/layout';
 import { YomuText } from '@/components/YomuText';
 import { PasswordPrompt } from '@/components/PasswordPrompt';
+import { useAppStore, type ReaderMode } from '@/state/appStore';
 
 type PageValue = string | null;
 
 export default function ReaderScreen() {
   const { colors } = useYomuTheme();
+  const readerMode = useAppStore((state) => state.readerMode);
+  const setReaderMode = useAppStore((state) => state.setReaderMode);
   const styles = readerStyles(colors);
   const { id, stream } = useLocalSearchParams<{
     id: string;
@@ -61,7 +65,15 @@ export default function ReaderScreen() {
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordRetry, setPasswordRetry] = useState<LibraryItem>();
   const [jumping, setJumping] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [jumpValue, setJumpValue] = useState('');
+  const vertical = readerMode === 'vertical';
+  const savePageRef = useRef<(page: number) => void>(() => undefined);
+  const initialVerticalScroll = useRef(false);
+
+  useEffect(() => {
+    initialVerticalScroll.current = false;
+  }, [id, readerMode]);
 
   const ensureRemotePage = useCallback(
     async (remote: StreamingSession, pageIndex: number) => {
@@ -295,9 +307,24 @@ export default function ReaderScreen() {
     },
     [item, pages.length, prefetch, session],
   );
+  savePageRef.current = savePage;
 
   const onScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) =>
-    savePage(Math.round(event.nativeEvent.contentOffset.x / width));
+    savePage(
+      vertical
+        ? Math.max(0, currentPageRef.current)
+        : Math.round(event.nativeEvent.contentOffset.x / width),
+    );
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: Array<ViewToken<PageValue>> }) => {
+      const first = viewableItems
+        .filter((entry) => entry.isViewable && entry.index !== null)
+        .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))[0];
+      if (first?.index !== null && first?.index !== undefined)
+        savePageRef.current(first.index);
+    },
+  ).current;
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 55 }).current;
   const jump = () => {
     const target = Math.max(
       0,
@@ -360,27 +387,59 @@ export default function ReaderScreen() {
       <StatusBar hidden />
       <FlatList
         ref={listRef}
+        key={readerMode}
         data={pages}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
+        horizontal={!vertical}
+        pagingEnabled={!vertical}
+        showsHorizontalScrollIndicator={!vertical}
+        showsVerticalScrollIndicator={false}
         keyExtractor={(_, index) => String(index)}
-        initialScrollIndex={initialPage}
-        getItemLayout={(_, index) => ({
-          length: width,
-          offset: width * index,
-          index,
-        })}
+        initialScrollIndex={vertical ? undefined : initialPage}
+        getItemLayout={
+          vertical
+            ? undefined
+            : (_, index) => ({
+                length: width,
+                offset: width * index,
+                index,
+              })
+        }
         windowSize={3}
         maxToRenderPerBatch={3}
         initialNumToRender={2}
-        onMomentumScrollEnd={onScrollEnd}
+        onMomentumScrollEnd={vertical ? undefined : onScrollEnd}
+        onViewableItemsChanged={vertical ? onViewableItemsChanged : undefined}
+        viewabilityConfig={vertical ? viewabilityConfig : undefined}
+        onContentSizeChange={() => {
+          if (vertical && pages.length > 0 && !initialVerticalScroll.current) {
+            initialVerticalScroll.current = true;
+            if (initialPage <= 0) return;
+            requestAnimationFrame(() => {
+              listRef.current?.scrollToIndex({
+                index: initialPage,
+                animated: false,
+              });
+            });
+          }
+        }}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          if (!vertical) return;
+          listRef.current?.scrollToOffset({
+            offset: Math.max(0, averageItemLength * index),
+            animated: false,
+          });
+          setTimeout(() => {
+            listRef.current?.scrollToIndex({ index, animated: false });
+          }, 80);
+        }}
+        contentContainerStyle={vertical ? { padding: 0 } : undefined}
         renderItem={({ item: uri, index }) => (
           <ComicPage
             uri={uri ?? undefined}
             error={pageErrors[index]}
             width={width}
             height={height}
+            vertical={vertical}
             onRetry={
               session ? () => void ensureRemotePage(session, index) : undefined
             }
@@ -420,7 +479,7 @@ export default function ReaderScreen() {
             </View>
             <Pressable
               accessibilityLabel="Reader options"
-              onPress={() => setJumping(true)}
+              onPress={() => setOptionsOpen(true)}
               style={styles.circle}
             >
               <Ionicons
@@ -484,6 +543,84 @@ export default function ReaderScreen() {
         </>
       ) : null}
       <Modal
+        visible={optionsOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOptionsOpen(false)}
+      >
+        <Pressable
+          style={styles.modalScrim}
+          onPress={() => setOptionsOpen(false)}
+        />
+        <View style={[styles.jumpCard, { marginTop: height * 0.27 }]}>
+          <View style={styles.optionsHeading}>
+            <YomuText
+              variant="title"
+              style={{ color: colors.ink, fontSize: 20 }}
+            >
+              Reader options
+            </YomuText>
+            <Pressable
+              accessibilityLabel="Close reader options"
+              onPress={() => setOptionsOpen(false)}
+              style={styles.smallClose}
+            >
+              <Ionicons name="close" size={19} color={colors.ink} />
+            </Pressable>
+          </View>
+          <YomuText variant="caption" muted>
+            Choose how pages are arranged for every comic.
+          </YomuText>
+          <View style={styles.optionModes}>
+            {(['horizontal', 'vertical'] as ReaderMode[]).map((mode) => {
+              const active = mode === readerMode;
+              return (
+                <Pressable
+                  key={mode}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => void setReaderMode(mode)}
+                  style={[
+                    styles.optionMode,
+                    {
+                      backgroundColor: active
+                        ? colors.mossSoft
+                        : colors.elevated,
+                      borderColor: active ? colors.moss : colors.line,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      mode === 'vertical'
+                        ? 'swap-vertical-outline'
+                        : 'swap-horizontal-outline'
+                    }
+                    size={20}
+                    color={active ? colors.moss : colors.secondaryInk}
+                  />
+                  <YomuText variant="label">
+                    {mode === 'vertical' ? 'Vertical' : 'Page by page'}
+                  </YomuText>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Pressable
+            onPress={() => {
+              setOptionsOpen(false);
+              setJumpValue(String(current + 1));
+              setJumping(true);
+            }}
+            style={styles.readerButton}
+          >
+            <YomuText variant="label" style={{ color: colors.onAccent }}>
+              Jump to page
+            </YomuText>
+          </Pressable>
+        </View>
+      </Modal>
+      <Modal
         visible={jumping}
         transparent
         animationType="fade"
@@ -536,6 +673,7 @@ function ComicPage({
   error,
   width,
   height,
+  vertical,
   onRetry,
   onToggle,
 }: {
@@ -543,11 +681,13 @@ function ComicPage({
   error?: string;
   width: number;
   height: number;
+  vertical: boolean;
   onRetry?: () => void;
   onToggle: () => void;
 }) {
   const { colors } = useYomuTheme();
   const styles = readerStyles(colors);
+  const [aspectRatio, setAspectRatio] = useState(width / Math.max(1, height));
   const scale = useSharedValue(1);
   const pinchStart = useSharedValue(1);
   const pinch = Gesture.Pinch()
@@ -578,12 +718,28 @@ function ComicPage({
   }));
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.View style={[styles.page, { width, height }, animated]}>
+      <Animated.View
+        style={[
+          styles.page,
+          vertical
+            ? { width, height: width / Math.max(0.1, aspectRatio) }
+            : { width, height },
+          animated,
+        ]}
+      >
         {uri ? (
           <Image
             source={{ uri }}
             contentFit="contain"
-            style={{ width, height }}
+            style={
+              vertical
+                ? { width, height: width / Math.max(0.1, aspectRatio) }
+                : { width, height }
+            }
+            onLoad={(event) => {
+              if (event.source.width > 0 && event.source.height > 0)
+                setAspectRatio(event.source.width / event.source.height);
+            }}
             recyclingKey={uri}
           />
         ) : error ? (
@@ -628,7 +784,12 @@ const readerStyles = (colors: Colors) =>
       padding: 32,
       gap: 13,
     },
-    page: { alignItems: 'center', justifyContent: 'center' },
+    page: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      margin: 0,
+      padding: 0,
+    },
     pageMessage: {
       maxWidth: 300,
       alignItems: 'center',
@@ -703,6 +864,29 @@ const readerStyles = (colors: Colors) =>
       gap: 17,
     },
     jumpRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    optionsHeading: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    smallClose: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.tool,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    optionModes: { flexDirection: 'row', gap: 9 },
+    optionMode: {
+      flex: 1,
+      minHeight: 58,
+      borderWidth: 1,
+      borderRadius: 4,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+    },
     jumpInput: {
       flex: 1,
       height: 52,
