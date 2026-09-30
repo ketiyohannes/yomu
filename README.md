@@ -14,7 +14,7 @@ Yomu is a private, Android-first comic library for browsing GetComics, downloadi
 - Device-only SQLite library with versioned migration, reading progress, download jobs, series, grouping suggestions, and ordered reading lists.
 - Confirmation-based series grouping, batch assignment, persistent corrections, editable series covers, and safe ungrouping/deletion.
 - Custom reading lists with shared comic files/progress and drag-to-reorder reading order.
-- Full-screen paged reader with pinch/double-tap zoom, page jump, hidden controls, and automatic progress.
+- Full-screen reader with pinch/double-tap zoom, page jump, hidden controls, automatic progress, saved vertical-scroll mode with edge-to-edge pages, and optional panel-by-panel reading.
 - Cover-led issue cards in Discover and Library, saved local library thumbnails, a Continue reading shelf, and reusable extracted-page caches.
 - Instrument × Archive mobile design: pale paper/olive light mode, deep olive dark mode, orange actions, compact DM Sans typography, circular header tools, and outline tab navigation. System/light/dark selection is preserved.
 - Adaptive three-column phone cover grids (fewer columns with larger text), pinned search, and segmented download/reading progress. Drag the reader progress bar or use its accessibility actions to jump pages.
@@ -75,9 +75,9 @@ Read now works for standard CBZ/ZIP files on direct hosts that support HTTP byte
 
 Yomu does not infer that a run is complete. Publication year can inform a suggestion but never assigns a comic without confirmation. User-confirmed grouping remains authoritative.
 
-## Mobile design release · 0.1.1
+## Mobile design release · 0.1.2
 
-The orange mobile concept is implemented in the Android app. Import files or image folders with the header plus key; settings uses the adjacent circular key. The reader starts with controls hidden; tap once to reveal page controls and the segmented scrubber. Search GetComics still submits explicitly, while library search filters as you type. Download, grouping, sharing, and archive behavior are retained.
+The orange mobile concept is implemented in the Android app. Import files or image folders with the header plus key; settings uses the adjacent circular key. The reader starts with controls hidden; tap once to reveal page controls and the segmented scrubber. Reader options and Settings can switch between page-by-page, vertical scrolling, and panel-by-panel reading; vertical pages preserve their image ratio and touch with no gutters. Panel mode detects separated comic boxes on-device, advances one crop at a time, and falls back to the full page when boundaries are ambiguous. Search GetComics still submits explicitly, while library search filters as you type. Download, grouping, sharing, and archive behavior are retained.
 
 Build the same ARM64 release used for personal phone testing (with Android SDK and JDK 17 configured):
 

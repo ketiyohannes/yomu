@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import type { ThemeMode } from '@/state/appStore';
+import type { ReaderMode, ThemeMode } from '@/state/appStore';
 import { useAppStore } from '@/state/appStore';
 import { archiveService } from '@/services/archives/NativeArchiveService';
 import { remoteCbzService } from '@/services/archives/RemoteCbzService';
@@ -29,10 +29,38 @@ const MODES: {
   { id: 'dark', label: 'Dark', icon: 'moon-outline' },
 ];
 
+const READER_MODES: {
+  id: ReaderMode;
+  label: string;
+  description: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}[] = [
+  {
+    id: 'horizontal',
+    label: 'Page by page',
+    description: 'Swipe between pages',
+    icon: 'swap-horizontal-outline',
+  },
+  {
+    id: 'vertical',
+    label: 'Vertical scroll',
+    description: 'Pages touch edge to edge',
+    icon: 'swap-vertical-outline',
+  },
+  {
+    id: 'panels',
+    label: 'Panel by panel',
+    description: 'Focus on one box at a time',
+    icon: 'scan-outline',
+  },
+];
+
 export default function SettingsScreen() {
   const { colors } = useYomuTheme();
   const mode = useAppStore((state) => state.themeMode);
   const setMode = useAppStore((state) => state.setThemeMode);
+  const readerMode = useAppStore((state) => state.readerMode);
+  const setReaderMode = useAppStore((state) => state.setReaderMode);
   const wifiOnly = useAppStore((state) => state.wifiOnly);
   const setWifiOnly = useAppStore((state) => state.setWifiOnly);
   const [usage, setUsage] = useState({ archiveBytes: 0, cacheBytes: 0 });
@@ -111,6 +139,47 @@ export default function SettingsScreen() {
                   color={active ? colors.moss : colors.secondaryInk}
                 />
                 <YomuText variant="label">{entry.label}</YomuText>
+                {active ? (
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={18}
+                    color={colors.moss}
+                  />
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      </SettingSection>
+      <SettingSection title="READER">
+        <View style={styles.readerModes}>
+          {READER_MODES.map((entry) => {
+            const active = entry.id === readerMode;
+            return (
+              <Pressable
+                key={entry.id}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                onPress={() => void setReaderMode(entry.id)}
+                style={[
+                  styles.readerMode,
+                  {
+                    backgroundColor: active ? colors.mossSoft : colors.elevated,
+                    borderColor: active ? colors.moss : colors.line,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={entry.icon}
+                  size={21}
+                  color={active ? colors.moss : colors.secondaryInk}
+                />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <YomuText variant="label">{entry.label}</YomuText>
+                  <YomuText variant="caption" muted>
+                    {entry.description}
+                  </YomuText>
+                </View>
                 {active ? (
                   <Ionicons
                     name="checkmark-circle"
@@ -218,6 +287,16 @@ const styles = StyleSheet.create({
   heading: { gap: 6 },
   section: { gap: 12 },
   modes: { flexDirection: 'row', gap: 9 },
+  readerModes: { gap: 9 },
+  readerMode: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderRadius: 5,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
   mode: {
     flex: 1,
     minHeight: 88,
