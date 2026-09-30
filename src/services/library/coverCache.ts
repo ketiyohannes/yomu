@@ -7,6 +7,45 @@ const directory = `${FileSystem.documentDirectory}covers/`;
 const pending = new Map<string, Promise<string | undefined>>();
 const lastFailure = new Map<string, number>();
 
+function stableKey(value: string) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+export function ensureCoverUrl(url: string): Promise<string | undefined> {
+  const key = `remote-${stableKey(url)}`;
+  const current = pending.get(key);
+  if (current) return current;
+  const task = (async () => {
+    await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+    const target = `${directory}${key}.${extension(url)}`;
+    const existing = await FileSystem.getInfoAsync(target);
+    if (existing.exists && (!('size' in existing) || existing.size > 0))
+      return target;
+    try {
+      const result = await FileSystem.downloadAsync(url, target, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/128.0.0.0 Mobile Safari/537.36',
+        },
+      });
+      const info = await FileSystem.getInfoAsync(target);
+      if (result.status >= 200 && result.status < 300 && info.exists)
+        return target;
+    } catch {
+      // Keep the network URL as a fallback in the image component.
+    }
+    await FileSystem.deleteAsync(target, { idempotent: true });
+    return undefined;
+  })().finally(() => pending.delete(key));
+  pending.set(key, task);
+  return task;
+}
+
 function extension(uri: string) {
   const match = uri.split(/[?#]/, 1)[0].match(/\.(jpe?g|png|webp|avif|gif)$/i);
   return match?.[1]?.toLowerCase() ?? 'jpg';

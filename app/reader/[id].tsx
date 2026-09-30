@@ -186,6 +186,9 @@ export default function ReaderScreen() {
       void ensureRemotePage(remote, pageIndex);
       void ensureRemotePage(remote, pageIndex + 1);
       void ensureRemotePage(remote, pageIndex + 2);
+      void ensureRemotePage(remote, pageIndex + 3);
+      void ensureRemotePage(remote, pageIndex + 4);
+      void ensureRemotePage(remote, pageIndex + 5);
       if (pageIndex > 0) void ensureRemotePage(remote, pageIndex - 1);
     },
     [ensureRemotePage],
@@ -540,7 +543,13 @@ export default function ReaderScreen() {
             height={height}
             vertical={vertical}
             onRetry={
-              session ? () => void ensureRemotePage(session, index) : undefined
+              session
+                ? () =>
+                    void ensureRemotePage(
+                      session,
+                      panelMode ? sourcePageAt(index) : index,
+                    )
+                : undefined
             }
             onToggle={() => setControls((visible) => !visible)}
           />

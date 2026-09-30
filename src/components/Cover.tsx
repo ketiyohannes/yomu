@@ -1,7 +1,9 @@
 import { Image } from 'expo-image';
 import { StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useYomuTheme } from '@/theme/theme';
+import { ensureCoverUrl } from '@/services/library/coverCache';
 
 export function Cover({
   uri,
@@ -13,7 +15,20 @@ export function Cover({
   radius?: number;
 }) {
   const { colors } = useYomuTheme();
+  const [cachedUri, setCachedUri] = useState<string>();
   const height = Math.round(width * 1.52);
+  useEffect(() => {
+    let active = true;
+    setCachedUri(undefined);
+    if (uri && /^https?:\/\//i.test(uri)) {
+      void ensureCoverUrl(uri).then((localUri) => {
+        if (active && localUri) setCachedUri(localUri);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [uri]);
   if (!uri) {
     return (
       <View
@@ -37,9 +52,10 @@ export function Cover({
       </View>
     );
   }
+  const sourceUri = cachedUri ?? uri;
   return (
     <Image
-      source={{ uri }}
+      source={{ uri: sourceUri }}
       cachePolicy="memory-disk"
       contentFit="cover"
       recyclingKey={uri}
