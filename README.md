@@ -2,6 +2,44 @@
 
 Yomu is a private, Android-first comic library for browsing GetComics, downloading or importing CBZ/CBR files, grouping issues into series and reading lists, and reading offline. All library data and reading progress stay on the device.
 
+## Repository layout
+
+This is an npm workspaces monorepo:
+
+| Path | Package | Contents |
+| --- | --- | --- |
+| `apps/mobile` | `@yomu/mobile` | Expo / React Native Android app (routes in `app/`, Android project, `yomu-native` module) |
+| `apps/desktop` | `@yomu/desktop` | Electron desktop app (main process, preload bridge, React renderer) |
+| `packages/core` | `@yomu/core` | Shared, platform-neutral code: domain models and grouping, the GetComics source and parser, the color palette, and DM Sans fonts |
+
+Run everything from the repository root:
+
+```sh
+npm ci                  # installs all workspaces (.npmrc enables legacy peer deps)
+npm run typecheck       # all workspaces
+npm test                # all workspaces
+npm run desktop         # Electron app with hot reload
+npm run mobile          # Expo dev server
+```
+
+## Desktop app
+
+The desktop app follows the native desktop study in `design/concepts/native.html` with the same palette as the phone app: a collapsible sidebar, Library, Search, and Downloads views, and a focused reader.
+
+- Library: import CBZ/ZIP files (File › Import, ⌘O, or drag and drop), continue-reading card, All/Reading/Unread/Finished shelves, filter as you type, and a right-click menu (mark read, show in folder, remove).
+- Search: latest GetComics releases and explicit search through the shared `@yomu/core` source, with a details panel. Direct downloads run in-app and finished CBZ/ZIP archives join the library; host links open in the browser.
+- Reader: fit to screen or width, arrow keys/Space/Home/End, Esc to return, and the segmented page scrubber. Progress is saved per page.
+- System, light, and dark appearance; ⌘1–3 switch views, ⌘F finds, ⌘B toggles the sidebar.
+
+Comics are copied into the app data folder, pages are streamed from the archive through a `yomu://` protocol without extraction, and the library is a JSON file written atomically. CBR/RAR, PDF, and EPUB are not supported on desktop yet; downloaded RAR files are kept and can be shown in the folder.
+
+```sh
+npm run build:desktop     # bundles to apps/desktop/out
+npm run package:desktop   # electron-builder installer in apps/desktop/release
+```
+
+If Electron starts as plain Node (`Cannot read properties of undefined` from `electron.protocol`), unset `ELECTRON_RUN_AS_NODE` in your shell.
+
 ## What is implemented
 
 - Live GetComics browsing, publisher filters, paginated search, comic details, and download-link classification.
@@ -21,11 +59,7 @@ Yomu is a private, Android-first comic library for browsing GetComics, downloadi
 
 ## Run locally
 
-Use Node.js 20 or newer and JDK 17. Install dependencies from the lockfile:
-
-```sh
-npm ci --legacy-peer-deps
-```
+Use Node.js 22.12 or newer and JDK 17. Install dependencies from the repository root with `npm ci`. Run the Expo commands below from `apps/mobile`.
 
 The archive and Android download services require a development build rather than Expo Go:
 
@@ -40,7 +74,7 @@ Build a standalone local APK after prebuild:
 npm run build:apk
 ```
 
-The generated APK is `android/app/build/outputs/apk/release/app-release.apk`. The checked-in Android release configuration uses the local debug signing key for personal installation; use an EAS or private production keystore before distributing an update publicly.
+The generated APK is `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`. The checked-in Android release configuration uses the local debug signing key for personal installation; use an EAS or private production keystore before distributing an update publicly.
 
 For an internal APK with EAS:
 
@@ -60,12 +94,12 @@ npm test # Node 22.13+ (SQLite regression tests)
 After running `npm run build:apk`, install the generated APK from the device file browser or with Android Platform Tools:
 
 ```sh
-adb install -r android/app/build/outputs/apk/release/app-release.apk
+adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 ```
 
 ## Architecture
 
-The app routes live in `app/`. Typed source, download, archive, and library contracts live in `src/services/contracts.ts`. GetComics parsing is isolated in `src/services/getComics`, SQLite persistence in `src/data`, and the Android bridge in `modules/yomu-native`.
+The mobile routes live in `apps/mobile/app/`. Typed download, archive, and library contracts live in `apps/mobile/src/services/contracts.ts`. Domain models, grouping, and the GetComics source and parser are shared from `packages/core`. SQLite persistence is in `apps/mobile/src/data` and the Android bridge in `apps/mobile/modules/yomu-native`.
 
 Downloads accept any file format over HTTP(S). Host attachments go through Yomu’s DownloadManager queue without an extension whitelist. Unsupported or protected files remain saved and show “Downloaded” with reader availability separately; “Try opening saved file” retries preparation without transferring the file again. Ordinary HTML landing/verification pages still open in the host browser. Browser-only blob URLs require browser download and import.
 
@@ -82,7 +116,7 @@ The orange mobile concept is implemented in the Android app. Import files or ima
 Build the same ARM64 release used for personal phone testing (with Android SDK and JDK 17 configured):
 
 ```sh
-cd android
+cd apps/mobile/android
 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true
 ```
 
