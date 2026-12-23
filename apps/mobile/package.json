@@ -1,0 +1,48 @@
+{
+  "name": "@yomu/mobile",
+  "version": "0.1.4",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "build:apk": "cd android && ./gradlew assembleRelease",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@expo-google-fonts/noto-serif-jp": "latest",
+    "@expo/vector-icons": "latest",
+    "@yomu/core": "*",
+    "expo": "latest",
+    "expo-asset": "latest",
+    "expo-constants": "latest",
+    "expo-dev-client": "latest",
+    "expo-document-picker": "latest",
+    "expo-file-system": "latest",
+    "expo-font": "latest",
+    "expo-image": "latest",
+    "expo-linking": "latest",
+    "expo-modules-core": "~57.0.18",
+    "expo-router": "latest",
+    "expo-sqlite": "latest",
+    "expo-status-bar": "latest",
+    "expo-system-ui": "~57.0.4",
+    "expo-web-browser": "latest",
+    "react": "19.2.3",
+    "react-native": "latest",
+    "react-native-draggable-flatlist": "latest",
+    "react-native-gesture-handler": "~2.32.0",
+    "react-native-reanimated": "4.5.1",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-screens": "~4.26.0",
+    "react-native-webview": "13.16.1",
+    "react-native-worklets": "0.10.1",
+    "yomu-native": "file:modules/yomu-native",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@types/react": "latest"
+  }
+}

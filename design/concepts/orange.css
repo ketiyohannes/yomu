@@ -1,0 +1,17 @@
+.refined.light {
+  --accent: #b8440a;
+  --bright: #ed6b24;
+  --fill: #c35216;
+}
+.refined.dark {
+  --accent: #ff8848;
+  --bright: #ff8848;
+  --fill: #ff8848;
+}
+.refined .button,
+.refined.dark .button,
+.refined .search-form button {
+  background: #ed6b24;
+  color: #20291e;
+  font-weight: 700;
+}

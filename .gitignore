@@ -2,9 +2,11 @@ node_modules/
 .expo/
 dist/
 web-build/
-android/.gradle/
-android/app/build/
-modules/*/android/build/
+apps/mobile/android/.gradle/
+apps/mobile/android/app/build/
+apps/mobile/modules/*/android/build/
+apps/desktop/out/
+apps/desktop/release/
 *.jks
 *.keystore
 .DS_Store
@@ -17,3 +19,4 @@ coverage/
 
 expo-env.d.ts
 # @end expo-cli
+.vitest/

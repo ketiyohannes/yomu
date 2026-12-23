@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Yomu · Reading instrument</title>
+  <link rel="stylesheet" href="device.css">
+</head>
+<body>
+  <div class="device">
+    <header class="case-header"><div class="signature">読む <span>YOMU <b>READING INSTRUMENT</b></span></div><div class="engraving">FIELD ARCHIVE<br>MODEL 06 / PERSONAL EDITION</div><span class="power"><i></i> READY</span></header>
+    <div class="assembly">
+      <div class="display-frame"><div class="display"><header class="display-status"><span id="mode-label">LOCAL LIBRARY</span><span id="display-info">19 COMICS / ON DEVICE</span></header><main id="screen"></main><footer id="display-footer"></footer></div></div>
+      <aside class="hardware" aria-label="Device controls"><div class="dial-unit"><button id="theme-key" class="dial" data-action="theme" aria-label="Switch light and dark appearance"><span></span></button><label for="theme-key">APPEARANCE</label></div><div class="rocker-unit"><span class="engraved" id="rocker-label">SELECT</span><div class="rocker"><button data-action="previous" aria-label="Previous comic or page">↑</button><button data-action="next" aria-label="Next comic or page">↓</button></div><span class="engraved">↑ / ↓</span></div><button class="read-key" data-action="read" aria-label="Read selected comic"><span>▶</span>READ</button><button class="back-key" data-action="back" aria-label="Back to library">↶</button><span class="engraved">BACK / ESC</span></aside>
+    </div>
+    <footer class="control-deck"><nav id="mode-keys" aria-label="Device mode"></nav><div class="deck-status"><div class="vents" aria-hidden="true"></div><span>YOUR STORIES. AT HAND.</span></div><div class="edition-mark">Y—06<br><span>OFFLINE ARCHIVE</span></div></footer>
+  </div>
+  <div class="study-caption"><span>INTERACTIVE DESIGN STUDY · SAMPLE ARTWORK & SIMULATED TRANSFERS</span><a href="desktop.html">Previous desktop concept ↗</a><span>ARROWS SELECT · ENTER READS · ESC RETURNS</span></div>
+  <div id="toast" role="status" hidden></div>
+  <script src="device.js"></script>
+</body>
+</html>
